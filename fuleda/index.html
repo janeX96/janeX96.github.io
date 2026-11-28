@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Akcja na Fuledzie</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#e8e2d0;font:15px system-ui,sans-serif}
+  canvas{display:block;touch-action:none}
+  #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,7,13,.82);text-align:center;padding:16px}
+  #start h1{margin:0;font-size:30px;letter-spacing:.04em}
+  button{font:inherit;cursor:pointer;background:#3a3322;color:#f1e9d2;border:1px solid #8a7a4a;border-radius:4px;padding:6px 14px}
+  button:disabled{opacity:.5;cursor:default}
+  #bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;align-items:center;padding:10px 16px;background:rgba(10,10,14,.6)}
+  #bar input[type=range]{flex:1;min-width:60px}
+  #vol{flex:0 0 80px!important}
+  .hidden{display:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<div id="start">
+  <h1>Akcja na Fuledzie</h1>
+  <div>Chodzenie: <b>W A S D</b> lub strzałki, <b>Shift</b> szybciej. Rozglądanie: mysz. <b>Spacja</b> pauza, <b>Esc</b> zwalnia mysz.<br>
+  Na telefonie: przeciągnij, aby się rozejrzeć, przytrzymaj ▲, aby iść.</div>
+  <button id="go" disabled>Wczytywanie…</button>
+</div>
+<div id="bar" class="hidden">
+  <button id="play">❚❚</button>
+  <button id="fwd">▲</button>
+  <input id="seek" type="range" min="0" max="624" step="0.1" value="0" aria-label="Czas">
+  <span id="time">0:00</span>
+  <input id="vol" type="range" min="0" max="3" step="0.05" value="1.5" aria-label="Głośność">
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
