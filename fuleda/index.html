@@ -12,32 +12,64 @@
   #start h1{margin:0;font-size:30px;letter-spacing:.04em}
   button{font:inherit;cursor:pointer;background:#3a3322;color:#f1e9d2;border:1px solid #8a7a4a;border-radius:4px;padding:6px 14px}
   button:disabled{opacity:.5;cursor:default}
-  #bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;align-items:center;padding:10px 16px;background:rgba(10,10,14,.6)}
-  #bar input[type=range]{flex:1;min-width:60px}
-  #vol{flex:0 0 80px!important}
+  /* nagranie sceny: mały pasek na dole */
+  #bar{position:fixed;left:50%;bottom:6px;transform:translateX(-50%);width:min(460px,40vw);display:flex;gap:6px;align-items:center;padding:3px 8px;background:rgba(10,10,14,.45);border-radius:14px;font-size:11px;opacity:.75}
+  #bar button{padding:1px 7px;font-size:11px;border-radius:10px}
+  #bar input[type=range]{flex:1;min-width:40px;height:14px}
+  #vol{flex:0 0 54px!important}
   .hidden{display:none!important}
+  body:not(.touch) #fpsAmmo{bottom:22px}
+  body:not(.touch) #fpsList{bottom:66px}
+  /* telefon: strefy dotyku i przyciski w układzie strzelanek mobilnych */
+  #touch{display:none}
+  body.touch #touch{display:block}
+  #moveZone{position:fixed;left:0;top:0;bottom:0;width:42vw;touch-action:none}
+  #lookZone{position:fixed;right:0;top:0;bottom:0;width:58vw;touch-action:none}
+  #joy{position:fixed;left:40px;bottom:40px;width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.28);pointer-events:none;opacity:.7}
+  #joy.on{opacity:1}
+  #knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:rgba(255,255,255,.4)}
+  .tb{position:fixed;border-radius:50%;border:2px solid rgba(255,255,255,.5);background:rgba(20,20,26,.45);color:#fff;font:bold 22px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;padding:0}
+  .tb.on{filter:brightness(1.6)}
+  #tFire{right:112px;bottom:104px;width:94px;height:94px;background:rgba(200,20,20,.8);border-color:#ff8080}
+  #tFire2{left:34px;top:96px;width:62px;height:62px;background:rgba(200,20,20,.7);border-color:#ff8080}
+  #tJump{right:24px;bottom:24px;width:62px;height:62px}
+  #tReload{right:222px;bottom:34px;width:54px;height:54px}
+  #tAim{right:28px;bottom:118px;width:56px;height:56px;font-size:24px}
+  #tSwap{right:28px;top:64px;width:56px;height:56px}
+  body.touch #fpsAmmo{bottom:auto;top:10px;right:18px}
+  body.touch #fpsList{bottom:auto;top:10px;right:auto;left:18px;text-align:left}
+  body.touch #fpsKills{top:10px;right:auto;left:50%;transform:translateX(-50%)}
+  #rotate{display:none;position:fixed;inset:0;z-index:20;background:#05070d;color:#e8e2d0;align-items:center;justify-content:center;text-align:center;font-size:20px;padding:20px}
+  @media (orientation: portrait) and (pointer: coarse){ #rotate{display:flex} }
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
 <div id="start">
   <h1>Akcja na Fuledzie</h1>
-  <div>Chodzenie: <b>W A S D</b> lub strzałki, <b>Shift</b> szybciej. Rozglądanie: mysz. <b>Spacja</b> pauza, <b>Esc</b> zwalnia mysz.<br>
+  <div>Chodzenie: <b>W A S D</b> lub strzałki, <b>Shift</b> szybciej. Rozglądanie: mysz. <b>Spacja</b> skok (na przeszkody do ok. 1 m), <b>Esc</b> zwalnia mysz. Nagranie sceny: mały pasek na dole.<br>
   Broń: <b>lewy przycisk myszy</b> strzał (M4 seria przy przytrzymaniu), <b>prawy</b> celowanie, <b>R</b> przeładowanie, <b>1 2 3 4</b> lub kółko zmiana broni (4 = snajperka z lunetą). Celem są tylko fikcyjne postacie (Basia i przechodnie).<br>
-  Na telefonie: przeciągnij, aby się rozejrzeć, przytrzymaj ▲, aby iść.</div>
+  Na telefonie (poziomo): lewa połowa ekranu to joystick (pojawia się pod palcem), prawa to rozglądanie; czerwony przycisk strzela i przy przeciąganiu obraca kamerę.</div>
   <button id="go" disabled>Wczytywanie…</button>
 </div>
 <div id="bar" class="hidden">
-  <button id="play">❚❚</button>
-  <button id="fwd">▲</button>
-  <button id="shoot">Strzał</button>
-  <button id="reload">R</button>
-  <button id="aim">Cel</button>
-  <button id="weapon">Broń</button>
+  <button id="play" title="Nagranie: pauza / odtwarzanie">❚❚</button>
   <input id="seek" type="range" min="0" max="624" step="0.1" value="0" aria-label="Czas">
   <span id="time">0:00</span>
   <input id="vol" type="range" min="0" max="3" step="0.05" value="1.5" aria-label="Głośność">
 </div>
+<div id="touch">
+  <div id="moveZone"></div>
+  <div id="lookZone"></div>
+  <div id="joy"><div id="knob"></div></div>
+  <button class="tb" id="tFire" aria-label="Strzał"><svg width="48" height="48" viewBox="0 0 52 52" fill="none" stroke="#fff" stroke-width="3"><circle cx="26" cy="26" r="15"/><path d="M26 4v12M26 36v12M4 26h12M36 26h12"/></svg></button>
+  <button class="tb" id="tFire2" aria-label="Strzał"><svg width="32" height="32" viewBox="0 0 52 52" fill="none" stroke="#fff" stroke-width="4"><circle cx="26" cy="26" r="15"/><path d="M26 4v12M26 36v12M4 26h12M36 26h12"/></svg></button>
+  <button class="tb" id="tJump" aria-label="Skok"><svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 26V5M6 14l9-9 9 9"/></svg></button>
+  <button class="tb" id="tReload" aria-label="Przeładuj">R</button>
+  <button class="tb" id="tSwap" aria-label="Zmień broń"><svg width="28" height="32" viewBox="0 0 30 34" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 30V5M3 11l6-6 6 6M21 4v25M15 23l6 6 6-6"/></svg></button>
+  <button class="tb" id="tAim" aria-label="Celowanie">◎</button>
+</div>
+<div id="rotate">Obróć telefon poziomo, aby grać.</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

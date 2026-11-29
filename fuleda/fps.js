@@ -185,7 +185,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     for (const sx of [-1, 1]) {
       const a = new THREE.Group(); a.position.set(sx * (s.w / 2 + ar * 0.6), s.th - 0.04, 0); body.add(a);
       a.userData.side = sx;
-      piece(SPH, s.shirt, ar * 1.35, ar * 1.25, ar * 1.3, 0, 0, 0, a);                                // bark
+      piece(SPH, s.shirt, ar * 1.15, ar * 1.1, ar * 1.12, 0, 0, 0, a);                                // bark
       if (s.sleeveLong) seg(a, s.shirt, ar * 1.08, ua + 0.02, 0.02);
       else { seg(a, s.shirt, ar * 1.2, s.sleeve + 0.03, 0.02); seg(a, s.skin, ar * 0.95, ua, 0); }
       const el = new THREE.Group(); el.position.y = -ua + ar * 0.4; a.add(el); a.userData.elbow = el;
@@ -255,7 +255,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
 
   function move(npc, dt) {
     const s = npc.s, p = npc.root.position, woman = npc.kind === 'woman';
-    const speed = npc.prone ? (woman ? 0.9 : 0.45) : woman ? 6.2 : npc.panic > 0 ? 4.2 : s.walk;
+    const speed = npc.rolling ? 0.7 : npc.prone ? (woman ? 0.9 : 0.45) : woman ? 6.2 : npc.panic > 0 ? 4.2 : s.walk;
+    if (npc.rolling && (npc.rollT += dt) > 60) { die(npc, V(0, -1, 0)); return; }   // bez rąk i nóg: turla się najwyżej minutę
     if (!npc.target || Math.hypot(npc.target.x - p.x, npc.target.z - p.z) < 0.8 || npc.stuck > 0.5) {
       npc.stuck = 0;
       if (woman) npc.target = randomSpot();
@@ -270,10 +271,12 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
       const turn = (woman ? 7 : 4) * dt;
       npc.heading += Math.max(-turn, Math.min(turn, d));
     }
-    const sx = Math.sin(npc.heading), sz = Math.cos(npc.heading), st = speed * dt;
+    const mh = npc.rolling ? npc.heading + Math.PI / 2 : npc.heading;     // turlanie: ruch w bok, wzdłuż osi ciała
+    const sx = Math.sin(mh), sz = Math.cos(mh), st = speed * dt;
     const h0 = ground(p.x, p.z) ?? p.y, h1 = ground(p.x + sx * st, p.z + sz * st), hl = ground(p.x + sx * 0.4, p.z + sz * 0.4);
     if (okH(h1) && okH(hl) && Math.abs(h1 - h0) < 0.45 && Math.abs(hl - h0) < 0.6) {
       p.x += sx * st; p.z += sz * st; npc.dist += st; npc.stuck = Math.max(0, npc.stuck - dt);
+      if (npc.rolling) npc.roll -= st / (s.d / 2 + 0.04);
     } else { npc.stuck += dt; npc.heading += 2.5 * dt; }
     const g = ground(p.x, p.z);
     if (g !== null) p.y += (g - p.y) * Math.min(1, dt * 15);
@@ -298,6 +301,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
       body.position.y = lerp(body.position.y, s.d / 2 + 0.02, Math.min(1, dt * 5));
       for (const a of arms) { a.rotation.x = lerp(a.rotation.x, npc.deadRot > 0 ? 2.6 : 0.3, k); a.rotation.z = lerp(a.rotation.z, a.userData.side * 1.1, k); }
       for (const l of legs) { l.rotation.x = lerp(l.rotation.x, 0, k); l.rotation.z = lerp(l.rotation.z, 0, k); }
+      return;
+    }
+    if (npc.rolling) {
+      body.rotation.x = lerp(body.rotation.x, Math.PI / 2, k); body.rotation.y = npc.roll;
+      body.position.y = lerp(body.position.y, s.d / 2 + 0.02, k);
       return;
     }
     if (npc.prone) {
@@ -391,16 +399,28 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
       d.v.y -= 9.8 * dt;
       o.position.addScaledVector(d.v, dt);
       o.rotation.x += d.w.x * dt; o.rotation.y += d.w.y * dt; o.rotation.z += d.w.z * dt;
-      const g = ground(o.position.x, o.position.z);
-      if (g !== null && o.position.y < g + d.r) {
+      let g = ground(o.position.x, o.position.z);
+      if (g === null) g = d.lastG ?? 0; else d.lastG = g;      // poza siatką chodzenia: ostatni znany grunt
+      if (o.position.y < g + d.r) {
         o.position.y = g + d.r;
         if (d.v.y < -2.5) { d.v.y *= -0.3; d.v.x *= 0.5; d.v.z *= 0.5; d.w.multiplyScalar(0.5); splat(o.position.x, g, o.position.z, 0.08); }
+        else if (Math.hypot(d.v.x, d.v.z) > 0.6) { d.v.y = 0; d.v.x *= 0.85; d.v.z *= 0.85; d.w.multiplyScalar(0.9); }   // sunie i koziołkuje po ziemi
         else { d.rest = true; o.rotation.set(Math.PI / 2, rnd(0, TAU), 0, 'YXZ'); splat(o.position.x, g, o.position.z, 0.12); }
-      } else if (o.position.y < -30) d.rest = true;
+      }
     }
-    while (debris.length > 50) scene.remove(debris.shift().o);
+    while (debris.length > 50) {
+      const d = debris.shift(); scene.remove(d.o);
+      d.o.traverse(m => { const i = debrisMeshes.indexOf(m); if (i >= 0) debrisMeshes.splice(i, 1); });
+    }
   }
 
+  const debrisMeshes = [];
+  function kickDebris(d, point, dir) {          // pocisk odrzuca oderwaną część ciała
+    d.rest = false;
+    d.v.set(dir.x, Math.max(0, dir.y), dir.z).normalize().multiplyScalar(rnd(4, 6.5)).add(V(rnd(-0.6, 0.6), rnd(2.5, 4), rnd(-0.6, 0.6)));
+    d.w.set(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12));
+    bloodBurst(point, dir, 10); sndHit(point);
+  }
   function detach(npc, part, dir) {
     const g = npc.parts[part];
     if (!g || g.userData.off) return false;
@@ -412,8 +432,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     piece(SPH, 0x5a0606, cr, cr * 0.5, cr, joint.x, joint.y, joint.z, npc.body);
     npc.body.updateWorldMatrix(true, true);
     scene.attach(g);
-    debris.push({ o: g, v: dir.clone().multiplyScalar(rnd(2.5, 4.5)).add(V(rnd(-1, 1), rnd(2, 4), rnd(-1, 1))),
-      w: V(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), rest: false, r: head ? s.hr : (arm ? s.aw : s.lw) / 2 });
+    const deb = { o: g, v: dir.clone().multiplyScalar(rnd(2.5, 4.5)).add(V(rnd(-1, 1), rnd(2, 4), rnd(-1, 1))),
+      w: V(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), rest: false, r: head ? s.hr : (arm ? s.aw : s.lw) / 2 };
+    debris.push(deb);
+    g.traverse(m => { if (m.isMesh) { m.userData.hit = null; m.userData.deb = deb; debrisMeshes.push(m); } });
     const dl = head ? V(0, 1, 0) : arm ? V(g.userData.side, 0.6, 0).normalize() : V(0, -1, -0.2).normalize();
     emitters.push({ o: npc.body, p: joint.clone().addScaledVector(dl, 0.02), d: dl, t: 0, dur: head ? 10 : 8, k: head ? 1.4 : 1 });
     emitters.push({ o: g, p: V(), d: V(0, head ? -1 : 1, 0), t: 0, dur: 2.5, k: 0.35 });
@@ -441,7 +463,9 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     if (!npc.alive || !cut) return;
     if (part === 'head') { die(npc, dir); return; }
     npc.limbs++; npc.panic = 25; npc.hurt = true; npc.voiceT = Math.min(npc.voiceT, 0.1);
+    if (part.startsWith('arm')) npc.armsLost = (npc.armsLost || 0) + 1;
     if (part.startsWith('leg')) { npc.legsLost++; npc.prone = true; npc.target = null; }
+    if (npc.armsLost === 2 && npc.legsLost === 2 && !npc.rolling) { npc.rolling = true; npc.rollT = 0; npc.roll = 0; }
   }
 
   // ------------------------------------------------------------------ bronie
@@ -553,7 +577,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     cur.g.visible = false;
     curI = i; cur = WEAPONS[i]; cur.g.visible = true;
     flash.position.copy(cur.muzzle); flashLight.position.copy(cur.muzzle); cur.g.add(flash, flashLight);
-    state = 'switch'; st = 0; cool = 0; burstN = 0;
+    state = 'switch'; st = 0; cool = 0; burstN = 0; aiming = false;
     sndMag(0, 2200); updateHud();
   }
   const ray = new THREE.Raycaster(); ray.far = 150;
@@ -563,9 +587,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     const moving = Math.min(1, speedNow / 3);
     const sp = (w.spread0 + spread * w.spreadK) * (aimK > 0.5 ? 0.35 : 1) * (1 + moving) + (aimK < 0.9 ? w.hipSpread || 0 : 0);
     if (sp > 0) ray.ray.direction.add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(sp)).normalize();
-    const hit = ray.intersectObjects([...hitMeshes, ...statics], false)[0];
+    const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...statics], false)[0];
     if (!hit) return;
-    if (hit.object.userData.hit) damage(hit.object.userData.hit, hit.point, ray.ray.direction.clone());
+    if (hit.object.userData.deb) kickDebris(hit.object.userData.deb, hit.point, ray.ray.direction.clone());
+    else if (hit.object.userData.hit) damage(hit.object.userData.hit, hit.point, ray.ray.direction.clone());
     else {
       const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : ray.ray.direction.clone().negate();
       dust(hit.point, n);

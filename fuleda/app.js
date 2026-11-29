@@ -157,30 +157,74 @@ async function main() {
     return v === -32768 ? null : v / 1000;
   };
   const EYE = 1.65, R = 0.18;
+  // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.
+  const tops = new Float32Array(W.w * W.h).fill(NaN);
+  {
+    const N = W.w * W.h, base = new Float32Array(N).fill(NaN), lo = new Float32Array(N).fill(-1e9), hiF = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (grid[i] !== -32768) base[i] = grid[i] / 1000;
+    for (let pass = 0; pass < 6; pass++)            // grunt pod przeszkodą: średnia z sąsiadów
+      for (let iy = 0; iy < W.h; iy++) for (let ix = 0; ix < W.w; ix++) {
+        const i = iy * W.w + ix; if (!isNaN(base[i])) continue;
+        let s = 0, n = 0;
+        for (const j of [i - 1, i + 1, i - W.w, i + W.w]) if (j >= 0 && j < N && !isNaN(base[j]) && base[j] > -5) { s += base[j]; n++; }
+        if (n) base[i] = s / n;
+      }
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const mesh of statics) {
+      const P = mesh.geometry.attributes.position.array, I = mesh.geometry.index.array;
+      for (let t = 0; t < I.length; t += 3) {
+        a.fromArray(P, I[t] * 3); b.fromArray(P, I[t + 1] * 3); c.fromArray(P, I[t + 2] * 3);
+        const n = Math.min(80, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), a.distanceTo(c)) / 0.15));
+        for (let u = 0; u <= n; u++) for (let v = 0; u + v <= n; v++) {
+          const fu = u / n, fv = v / n, fw = 1 - fu - fv;
+          const x = a.x * fw + b.x * fu + c.x * fv, y = a.y * fw + b.y * fu + c.y * fv, z = a.z * fw + b.z * fu + c.z * fv;
+          const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
+          if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) continue;
+          const i = iy * W.w + ix, h = y - base[i];
+          if (h > 1.1 && h < 2.0) hiF[i] = 1; else if (h > 0.3 && h <= 1.1 && y > lo[i]) lo[i] = y;
+        }
+      }
+    }
+    for (let i = 0; i < N; i++) if (grid[i] === -32768 && !hiF[i] && lo[i] > -1e8) tops[i] = lo[i];
+  }
+  const surface = (x, z) => {        // wysokość, na której można stanąć (grunt albo szczyt niskiej przeszkody)
+    const g = ground(x, z); if (g !== null) return g;
+    const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
+    if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) return null;
+    const t = tops[iy * W.w + ix]; return isNaN(t) ? null : t;
+  };
+  let vy = 0, onGround = true;
   const pos = new THREE.Vector3(9.4, 0, -0.4);
   let feet = ground(pos.x, pos.z) ?? 0;
   let yaw = 0.14, pitch = -0.1;
   const canStand = (x, z) => {
     for (const [dx, dz] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) {
-      const h = ground(x + dx, z + dz);
-      if (h === null || h - feet > 0.45 || feet - h > 1.0) return false;
+      const h = surface(x + dx, z + dz);
+      if (h === null || h - feet > (onGround ? 0.45 : 0.08) || feet - h > 2.5) return false;
     }
     return true;
   };
   const keys = new Set();
-  let holdForward = false;
+  const joy = { x: 0, y: 0 };      // joystick na telefonie
   function walk(dt) {
-    let fw = (keys.has('KeyW') || keys.has('ArrowUp') || holdForward ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    let st = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    if (fw || st) {
-      const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 5 : 2.2) * dt / Math.hypot(fw, st);
+    let fw = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - joy.y;
+    let st = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x;
+    const mag = Math.min(1, Math.hypot(fw, st));
+    if (mag > 0.05) {
+      const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(joy.x, joy.y) > 0.95;
+      const speed = (run ? 5 : 2.2) * dt * mag / Math.hypot(fw, st);
       const dx = (-Math.sin(yaw) * fw + Math.cos(yaw) * st) * speed;
       const dz = (-Math.cos(yaw) * fw - Math.sin(yaw) * st) * speed;
       if (canStand(pos.x + dx, pos.z)) pos.x += dx;
       if (canStand(pos.x, pos.z + dz)) pos.z += dz;
     }
-    const h = ground(pos.x, pos.z);
-    if (h !== null) feet += (h - feet) * Math.min(1, dt * 12);
+    const h = surface(pos.x, pos.z) ?? feet;
+    if (onGround && h < feet - 0.35) { onGround = false; vy = 0; }        // zejście z przeszkody: spadanie
+    if (onGround) feet += (h - feet) * Math.min(1, dt * 12);
+    else {
+      vy -= 9.8 * dt; feet += vy * dt;
+      if (feet <= h) { feet = h; vy = 0; onGround = true; }
+    }
     camera.position.set(pos.x, feet + EYE, pos.z);
     camera.rotation.set(pitch + fps.punch.x, yaw + fps.punch.y, 0);   // odrzut nie zmienia celu na stałe
   }
@@ -210,7 +254,13 @@ async function main() {
   const canvas = renderer.domElement;
   const fine = matchMedia('(pointer: fine)').matches;
   const lock = () => { if (fine) canvas.requestPointerLock?.()?.catch?.(() => {}); };
-  $('go').onclick = () => { $('start').classList.add('hidden'); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock(); };
+  $('go').onclick = () => {
+    $('start').classList.add('hidden'); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock();
+    if (!fine) {     // telefon: pełny ekran i orientacja pozioma (gdzie przeglądarka na to pozwala)
+      document.body.classList.add('touch');
+      document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+    }
+  };
   canvas.addEventListener('click', lock);
   canvas.addEventListener('mousedown', e => {
     if (document.pointerLockElement !== canvas) return;
@@ -220,30 +270,76 @@ async function main() {
   addEventListener('mouseup', e => { if (e.button === 0) fps.release(); });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('wheel', e => { if (document.pointerLockElement === canvas) fps.cycle(Math.sign(e.deltaY)); });
-  $('shoot').addEventListener('pointerdown', e => { e.preventDefault(); fps.press(); });
-  $('shoot').addEventListener('pointerup', () => fps.release());
-  $('shoot').addEventListener('pointerleave', () => fps.release());
-  $('reload').addEventListener('pointerdown', e => { e.preventDefault(); fps.reload(); });
-  $('aim').addEventListener('pointerdown', e => { e.preventDefault(); fps.toggleAim(); });
-  $('weapon').addEventListener('pointerdown', e => { e.preventDefault(); fps.cycle(1); });
+  // ---- telefon: joystick (lewy dół), przyciski (prawa strona), rozglądanie przeciąganiem
+  const btn = (id, down, up) => {
+    $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); $(id).classList.add('on'); down(); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(ev, () => { $(id).classList.remove('on'); up?.(); });
+  };
+  btn('tReload', () => fps.reload());
+  btn('tSwap', () => fps.cycle(1));
+  btn('tAim', () => fps.toggleAim());
+  btn('tJump', () => jump());
+  // Każdy palec śledzony osobno (multitouch): ruch lewą ręką, rozglądanie prawą, strzał nie przerywa obracania.
+  const TOUCH_K = 0.0055;
+  const lookFinger = (el, onDown, onUp) => {
+    let id = null, lx = 0, ly = 0;
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation(); if (id !== null) return;
+      id = e.pointerId; lx = e.clientX; ly = e.clientY; try { el.setPointerCapture(id); } catch {}
+      el.classList.add('on'); onDown?.();
+    });
+    el.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      look(e.clientX - lx, e.clientY - ly, TOUCH_K * fps.sens()); lx = e.clientX; ly = e.clientY;
+    });
+    const end = e => { if (e.pointerId !== id) return; id = null; el.classList.remove('on'); onUp?.(); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  };
+  lookFinger($('lookZone'));
+  lookFinger($('tFire'), () => fps.press(), () => fps.release());     // przytrzymany strzał też obraca kamerę
+  btn('tFire2', () => fps.press(), () => fps.release());
+  {   // pływający joystick: pojawia się tam, gdzie dotkniesz lewej części ekranu
+    const zone = $('moveZone'), pad = $('joy'), knob = $('knob'); let id = null, cx = 0, cy = 0;
+    const set = e => {
+      const r = pad.clientWidth / 2;
+      let dx = e.clientX - cx, dy = e.clientY - cy; const d = Math.hypot(dx, dy);
+      if (d > r) { dx *= r / d; dy *= r / d; }
+      joy.x = dx / r; joy.y = dy / r;
+      knob.style.transform = `translate(${dx}px,${dy}px)`;
+    };
+    zone.addEventListener('pointerdown', e => {
+      e.preventDefault(); if (id !== null) return;
+      id = e.pointerId; try { zone.setPointerCapture(id); } catch {}
+      cx = e.clientX; cy = e.clientY;
+      pad.style.left = `${cx - pad.clientWidth / 2}px`; pad.style.top = `${cy - pad.clientHeight / 2}px`; pad.style.bottom = 'auto';
+      pad.classList.add('on'); set(e);
+    });
+    zone.addEventListener('pointermove', e => { if (e.pointerId === id) set(e); });
+    const end = e => {
+      if (e.pointerId !== id) return; id = null; joy.x = joy.y = 0; knob.style.transform = '';
+      pad.style.left = pad.style.top = pad.style.bottom = ''; pad.classList.remove('on');
+    };
+    zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
+  }
   const look = (dx, dy, k) => { yaw -= dx * k; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * k)); };
   addEventListener('mousemove', e => { if (document.pointerLockElement === canvas) look(e.movementX, e.movementY, 0.0023 * fps.sens()); });
-  let drag = null;
-  canvas.addEventListener('pointerdown', e => { if (document.pointerLockElement !== canvas) drag = [e.clientX, e.clientY]; });
-  addEventListener('pointerup', () => { drag = null; holdForward = false; });
-  addEventListener('pointercancel', () => { drag = null; holdForward = false; });
+  let drag = null;     // rozglądanie palcem: przesuń w prawo = obrót w prawo (jak w grach FPS)
+  canvas.addEventListener('pointerdown', e => { if (document.pointerLockElement !== canvas && !drag) drag = [e.clientX, e.clientY, e.pointerId]; });
+  const dragEnd = e => { if (drag && e.pointerId === drag[2]) drag = null; };
+  addEventListener('pointerup', dragEnd);
+  addEventListener('pointercancel', dragEnd);
   canvas.addEventListener('pointermove', e => {
-    if (!drag || document.pointerLockElement === canvas) return;
-    look(e.clientX - drag[0], e.clientY - drag[1], -0.004); drag = [e.clientX, e.clientY];
+    if (!drag || e.pointerId !== drag[2] || document.pointerLockElement === canvas) return;
+    look(e.clientX - drag[0], e.clientY - drag[1], (fine ? -0.004 : 0.006) * fps.sens()); drag = [e.clientX, e.clientY, e.pointerId];
   });
-  $('fwd').addEventListener('pointerdown', () => { holdForward = true; });
   const toggle = () => audio.paused ? startAudio() : audio.pause();
+  const jump = () => { if (onGround) { vy = 4.7; onGround = false; } };   // ok. 1,1 m w górę
   $('play').onclick = e => { toggle(); e.target.blur(); };
   audio.onplay = () => $('play').textContent = '❚❚';
   audio.onpause = () => $('play').textContent = '▶';
   addEventListener('keydown', e => {
     if (!$('start').classList.contains('hidden')) return;
-    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle(); return; }
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); return; }
     if (e.code === 'KeyR') fps.reload();
     if (/^Digit[1-4]$/.test(e.code)) fps.select(+e.code[5] - 1);
     if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -270,7 +366,7 @@ async function main() {
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { pos, audio, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = ground(x, z) ?? 0; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
+  window.__dbg = { pos, audio, jump, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';
