@@ -51,6 +51,7 @@ async function main() {
   const view = (Type, [off, n]) => new Type(geo, off, n);
   const nBones = S.anim.bones;
   let base = 0;
+  const envMeshes = [];  // całe otoczenie (także szyby), do poprawek przy wczytaniu
   const statics = [];   // tylko otoczenie zatrzymuje pociski; postacie z nagrania nie są celem
   const skeletons = S.chars.map(c => {
     const bones = Array.from({ length: c.bones }, () => { const b = new THREE.Bone(); scene.add(b); return b; });
@@ -68,6 +69,7 @@ async function main() {
     if (m.char === null) {
       mesh = new THREE.Mesh(g, mats[m.mat]);
       mesh.receiveShadow = true;
+      mesh.name = S.materials[m.mat].name; envMeshes.push(mesh);
       if (!mats[m.mat].transparent) statics.push(mesh);
     } else {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(view(Uint8Array, m.si), 4));
@@ -157,6 +159,145 @@ async function main() {
     const v = grid[iy * W.w + ix];
     return v === -32768 ? null : v / 1000;
   };
+  // ---- poprawki świata robione przy wczytaniu (bez zmiany plików data/)
+  const grid0 = grid.slice();
+  const cellOf = (x, by) => [Math.floor((x - W.x0) / W.cell), Math.floor((by - W.y0) / W.cell)];
+  const g0 = (x, z) => { const [ix, iy] = cellOf(x, -z); if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) return null; const v = grid0[iy * W.w + ix]; return v === -32768 ? null : v / 1000; };
+  function freeRect(x0, x1, by0, by1) {          // odblokuj komórki w prostokącie (wysokość = średnia wolnych obok)
+    const [a, b] = cellOf(x0, by0), [c, d] = cellOf(x1, by1);
+    let s = 0, n = 0;
+    for (let iy = b - 5; iy <= d + 5; iy++) for (let ix = a - 5; ix <= c + 5; ix++) {
+      const v = grid[iy * W.w + ix]; if (v !== -32768 && v > -500) { s += v; n++; }
+    }
+    const fill = n ? Math.round(s / n) : 0, was = [];
+    for (let iy = b; iy <= d; iy++) for (let ix = a; ix <= c; ix++) if (grid[iy * W.w + ix] === -32768) { was.push([ix, iy]); grid[iy * W.w + ix] = fill; }
+    return was;
+  }
+  // 1) Krzaki przy drodze odsunięte o 1,4 m w stronę jeziora: przejazd między nimi a domem ma ok. 3 m.
+  {
+    const X0 = -4, X1 = 13.5, BY0 = -2.7, BY1 = 3.2, SH = 1.4, rows = Math.round(SH / W.cell);
+    for (const [ix, iy] of freeRect(X0, X1, BY0, BY1)) if (iy - rows >= 0) grid[(iy - rows) * W.w + ix] = -32768;
+    for (const mesh of envMeshes) {
+      if (!/^M_(hedge2?|flowerbush)$/.test(mesh.name)) continue;
+      const P = mesh.geometry.attributes.position.array;
+      for (let i = 0; i < P.length; i += 3) {
+        const x = P[i], by = -P[i + 2];
+        if (x < X0 || x > X1 || by < BY0 || by > BY1) continue;
+        const dy = (g0(x, P[i + 2] + SH) ?? 0) - (g0(x, P[i + 2]) ?? 0);
+        P[i + 2] += SH; P[i + 1] += dy;
+      }
+      mesh.geometry.attributes.position.needsUpdate = true; mesh.geometry.computeBoundingSphere(); mesh.geometry.computeBoundingBox();
+    }
+  }
+  // 2) Zaparkowany Golf: jego trójkąty wycinamy z otoczenia i robimy z nich samochód do jazdy.
+  const golf = (() => {
+    const BX0 = 15.55, BX1 = 17.65, BZ0 = -2.05, BZ1 = 2.45;
+    const parts = [];
+    for (const mesh of envMeshes) {
+      if (!/^M_(car|headlight|taillight|chrome|plate|tire|rim)/.test(mesh.name) || /white/.test(mesh.name)) continue;
+      const g = mesh.geometry, P = g.attributes.position.array, I = g.index.array, keep = [], take = [];
+      for (let t = 0; t < I.length; t += 3) {
+        const cx = (P[I[t] * 3] + P[I[t + 1] * 3] + P[I[t + 2] * 3]) / 3, cz = (P[I[t] * 3 + 2] + P[I[t + 1] * 3 + 2] + P[I[t + 2] * 3 + 2]) / 3;
+        (cx > BX0 && cx < BX1 && cz > BZ0 && cz < BZ1 ? take : keep).push(I[t], I[t + 1], I[t + 2]);
+      }
+      if (!take.length) continue;
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1)); g.computeBoundingSphere();
+      parts.push({ mesh, take });
+    }
+    if (!parts.length) return null;
+    const bb = new THREE.Box3();
+    for (const { mesh, take } of parts) for (const i of take) bb.expandByPoint(new THREE.Vector3().fromArray(mesh.geometry.attributes.position.array, i * 3));
+    const cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2, y0 = bb.min.y;
+    // układ auta: przód = +z (Golf w scenie stoi przodem do −z, więc obrót o 180°)
+    const loc = (P, i) => [-(P[i * 3] - cx), P[i * 3 + 1] - y0, -(P[i * 3 + 2] - cz)];
+    const body = new THREE.Group(), cabin = [], wheelTris = {}, info = { glass: new THREE.Box3(), tail: new THREE.Box3() };
+    let belt = 1e9;
+    for (const { mesh, take } of parts) {
+      const P = mesh.geometry.attributes.position.array, N = mesh.geometry.attributes.normal.array, U = mesh.geometry.attributes.uv.array;
+      const isWheel = /tire|rim/.test(mesh.name), lo = { p: [], n: [], uv: [] }, hi = { p: [], n: [], uv: [] };
+      for (let t = 0; t < take.length; t += 3) {
+        const vs = [take[t], take[t + 1], take[t + 2]].map(i => loc(P, i));
+        const cy = (vs[0][1] + vs[1][1] + vs[2][1]) / 3, czl = (vs[0][2] + vs[1][2] + vs[2][2]) / 3, cxl = (vs[0][0] + vs[1][0] + vs[2][0]) / 3;
+        let dst;
+        if (isWheel) { const k = `${cxl > 0 ? 'L' : 'P'}${czl > 0 ? 'F' : 'T'}`; dst = (wheelTris[k] ||= {})[mesh.name] ||= { p: [], n: [], uv: [], mat: mesh.material }; }
+        else dst = cy > 0.93 ? hi : lo;
+        for (let k = 0; k < 3; k++) {
+          const i = take[t + k];
+          dst.p.push(...vs[k]); dst.n.push(-N[i * 3], N[i * 3 + 1], -N[i * 3 + 2]); dst.uv.push(U[i * 2], U[i * 2 + 1]);
+          if (/glass/.test(mesh.name)) { info.glass.expandByPoint(new THREE.Vector3(...vs[k])); }
+          if (/taillight/.test(mesh.name)) info.tail.expandByPoint(new THREE.Vector3(...vs[k]));
+        }
+      }
+      for (const [d, isCab] of [[lo, false], [hi, true]]) {
+        if (!d.p.length) continue;
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(d.p, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(d.n, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(d.uv, 2));
+        const m = new THREE.Mesh(geo, mesh.material); m.castShadow = true; body.add(m);
+        if (isCab) cabin.push(m);
+      }
+    }
+    const wheels = [];
+    let wr = 0.3;
+    for (const [k, mats] of Object.entries(wheelTris)) {
+      const box = new THREE.Box3();
+      for (const d of Object.values(mats)) for (let i = 0; i < d.p.length; i += 3) box.expandByPoint(new THREE.Vector3(d.p[i], d.p[i + 1], d.p[i + 2]));
+      const c = box.getCenter(new THREE.Vector3()), obj = new THREE.Group(); obj.position.copy(c);
+      wr = (box.max.y - box.min.y) / 2;
+      for (const d of Object.values(mats)) {
+        for (let i = 0; i < d.p.length; i += 3) { d.p[i] -= c.x; d.p[i + 1] -= c.y; d.p[i + 2] -= c.z; }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(d.p, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(d.n, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(d.uv, 2));
+        obj.add(new THREE.Mesh(geo, d.mat));
+      }
+      wheels.push({ obj, front: k.endsWith('F') });
+    }
+    const len = bb.max.z - bb.min.z, wid = bb.max.x - bb.min.x, roof = bb.max.y - y0;
+    const gl = info.glass;
+    const red = parts.find(p => /car_red/.test(p.mesh.name));
+    // Golf zwalnia miejsce w siatce chodzenia
+    freeRect(BX0 - 0.1, BX1 + 0.1, -BZ1 - 0.1, -BZ0 + 0.1);
+    return { body, cabin, wheels, len, wid, wr, x: cx, z: cz, h: Math.PI,
+      belt: gl.isEmpty() ? 0.95 : gl.min.y, roof, wsBase: gl.isEmpty() ? 0.75 : gl.max.z - 0.05,
+      wsTop: gl.isEmpty() ? 0.3 : gl.max.z - 0.55, bPillar: gl.isEmpty() ? -0.35 : (gl.max.z + gl.min.z) / 2 - 0.15,
+      rear: gl.isEmpty() ? -1.3 : gl.min.z + 0.1, tailY: info.tail.isEmpty() ? 0.8 : (info.tail.min.y + info.tail.max.y) / 2,
+      paint: red ? red.mesh.material.color.getHex() : 0x7a1f1f };
+  })();
+  // 3) Szutrowa droga dookoła zabudowań (od drogi przy domie: zachód, tył, wschód).
+  {
+    const pts = [], R = 5, add = (x, by) => pts.push([x, by]);
+    const line = (a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5); for (let i = 0; i < n; i++) add(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n); };
+    const arc = (cx, cy, a0, a1) => { const n = 24; for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * i / n; add(cx + Math.cos(a) * R, cy + Math.sin(a) * R); } };
+    const XW = -10, XE = 21.6, YB = 28, YF = 3.6;
+    line([XW, YF], [XW, YB - R]); arc(XW + R, YB - R, Math.PI, Math.PI / 2); line([XW + R, YB], [XE - R, YB]);
+    arc(XE - R, YB - R, Math.PI / 2, 0); line([XE, YB - R], [XE, YF]); add(XE, YF);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    { const c = cv.getContext('2d'); c.fillStyle = '#6f675b'; c.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 2600; i++) { const v = 70 + Math.random() * 90 | 0; c.fillStyle = `rgb(${v + 10},${v + 4},${v - 8})`; const s = Math.random() * 2.6 + 0.6; c.fillRect(Math.random() * 128, Math.random() * 128, s, s); } }
+    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+    const P = [], UV = [], IDX = [], HW = 1.7;
+    let dist = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+      if (i) dist += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      for (const s of [-1, 1]) {
+        const x = pts[i][0] - dy * HW * s, by = pts[i][1] + dx * HW * s, z = -by;
+        const h = Math.max(ground(x, z) ?? -1, ground(pts[i][0], -pts[i][1]) ?? 0);
+        P.push(x, h + 0.03, z); UV.push(s < 0 ? 0 : 1.2, dist / 3);
+      }
+      if (i) { const k = i * 2; IDX.push(k - 2, k - 1, k, k - 1, k + 1, k); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+    geo.setIndex(IDX); geo.computeVertexNormals();
+    const road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
+    road.receiveShadow = true; scene.add(road);
+  }
+
   const EYE = 1.65, R = 0.18;
   // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.
   const tops = new Float32Array(W.w * W.h).fill(NaN);
@@ -257,7 +398,9 @@ async function main() {
   // ---- strzelanie (fikcyjne postacie)
   const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE });
   pose(0);
-  const car = createCar({ scene, ground, walk: W, fps, start: pos.clone(), avoid: group.clone() });
+  const car = createCar({ scene, ground, walk: W, fps, golf });
+  const camRay = new THREE.Raycaster(), camDir = new THREE.Vector3();
+  const camBlockers = statics.filter(m => !/grass|lawn|road|terrain|gravel|sand|dirt|ground|path/i.test(m.name) && m.geometry.index.count < 300000);
   let touchHand = false, touchHorn = false;
   const carInput = () => ({
     throttle: Math.max(-1, Math.min(1, (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - joy.y)),
@@ -297,7 +440,7 @@ async function main() {
     for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(ev, () => { $(id).classList.remove('on'); up?.(); });
   };
   btn('tReload', () => fps.reload());
-  btn('tSwap', () => fps.cycle(1));
+  btn('tSwap', () => { if (car.driving) car.toggleView(); else fps.cycle(1); });
   btn('tAim', () => fps.toggleAim());
   btn('tJump', () => { if (car.driving) touchHand = true; else jump(); }, () => { touchHand = false; });
   btn('tCar', () => toggleCar());
@@ -362,6 +505,7 @@ async function main() {
   addEventListener('keydown', e => {
     if (!$('start').classList.contains('hidden')) return;
     if (e.code === 'KeyE') { if (!e.repeat) toggleCar(); return; }
+    if (e.code === 'KeyZ') { if (!e.repeat && car.driving) car.toggleView(); return; }
     if (e.code === 'Space') { e.preventDefault(); if (car.driving) keys.add('Space'); else if (!e.repeat) jump(); return; }
     if (e.code === 'KeyR') fps.reload();
     if (/^Digit[1-4]$/.test(e.code)) fps.select(+e.code[5] - 1);
@@ -386,8 +530,17 @@ async function main() {
     const nearCar = car.update(dt, carInput(), car.driving ? null : camera.position);
     if (car.driving) {        // widok zza kierownicy; mysz rozgląda się względem auta
       yaw = Math.max(-2.2, Math.min(2.2, yaw));
-      camera.position.copy(car.eye());
-      camera.rotation.set(pitch, car.heading + Math.PI + yaw, 0);
+      if (car.view === 3) {     // widok z tyłu (Z), kamera płynnie dogania auto
+        const c = car.chase(dt, yaw, pitch);
+        // kamera nie wchodzi w drzewa, krzaki i ściany: zatrzymuje się przed przeszkodą
+        camRay.set(c.look, camDir.copy(c.pos).sub(c.look).normalize()); camRay.far = c.pos.distanceTo(c.look);
+        const hit = camRay.intersectObjects(camBlockers, false)[0];
+        camera.position.copy(hit ? camDir.multiplyScalar(Math.max(0.8, hit.distance - 0.3)).add(c.look) : c.pos);
+        camera.lookAt(c.look);
+      } else {
+        camera.position.copy(car.eye());
+        camera.rotation.set(pitch, car.heading + Math.PI + yaw, 0);
+      }
     } else walk(dt);
     if (!fine) $('tCar').style.display = nearCar || car.driving ? '' : 'none';
     fps.update(dt);

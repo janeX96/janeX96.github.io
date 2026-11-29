@@ -57,8 +57,11 @@ przesunięcia o kilka cm i „kolce” na szyi. `app.js` wyrównuje sumy przy wc
 
 ## Samochód (car.js)
 
-Czerwony samochód stoi niedaleko startu. **E** wsiada/wysiada (trzeba stać przy aucie), widok zza kierownicy, mysz rozgląda się po kabinie.
-W/S gaz i hamulec/wsteczny, A/D skręt, **Spacja** ręczny (tył traci przyczepność, auto wpada w poślizg), **H** klakson.
+Do jazdy służy czerwony Golf zaparkowany w scenie (przy Kangoo): jego trójkąty są przy wczytaniu wycinane z otoczenia i składane w auto.
+**E** wsiada/wysiada (trzeba stać przy aucie), **Z** przełącza widok z kabiny / zza auta (kamera płynnie dogania auto i nie wchodzi w przeszkody).
+W/S gaz i hamulec/wsteczny, A/D skręt, **Spacja** ręczny (tył traci przyczepność, auto wpada w poślizg), **H** klakson (dwutonowy).
+Zderzenia mają dźwięk huku i blachy. Dookoła zabudowań biegnie szutrowa droga (zachód, tył, wschód), a krzaki przy drodze przed domem
+są odsunięte o 1,4 m w stronę jeziora, żeby auto mieściło się między nimi a domem (zmiana tylko w przeglądarce, nie w Blenderze).
 Dźwięk silnika zależy od obrotów i biegu, przy poślizgu piszczą opony. Na telefonie: przycisk 🚗 przy aucie, joystick = gaz i skręt,
 ↑ = ręczny, czerwony przycisk = klakson.
 Potrącenia (tylko fikcyjne postacie): do 14 km/h przewraca (postać wstaje po ok. 3,5 s), 14–29 km/h zabija i zostawia plamę krwi,

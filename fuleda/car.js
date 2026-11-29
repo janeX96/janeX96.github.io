@@ -4,99 +4,74 @@ import * as THREE from 'three';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rnd = (a, b) => a + Math.random() * (b - a);
-const LEN = 4.0, WID = 1.72, WB = 2.5, WR = 0.31, VMAX = 22;
+const WB = 2.5, VMAX = 22, TAU = Math.PI * 2;
 
-export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
+// golf = model wydzielony ze sceny (app.js): { body, cabin: [meshe kabiny], wheels: [{ obj, front }], len, wid, wr, x, z, h }
+export function createCar({ scene, ground, walk: W, fps, golf }) {
+  const LEN = golf.len, WID = golf.wid, WR = golf.wr;
   // ------------------------------------------------------------------ model (przód = +z, lewa strona = +x; kierowca po lewej)
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body); scene.add(root);
+  body.add(golf.body);
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, side: THREE.DoubleSide, ...o });
-  const PAINT = M(0x7a1f1f, { roughness: 0.35, metalness: 0.3 }), DARK = M(0x1a1a1c, { roughness: 0.8 }),
-    TRIM = M(0x2a2a2e), SEAT = M(0x3a3026, { roughness: 0.9 }), CHROME = M(0xbfc3c8, { metalness: 0.9, roughness: 0.25 }),
-    GLASS = new THREE.MeshStandardMaterial({ color: 0x9fb8c8, transparent: true, opacity: 0.18, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }),
-    LAMP = new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff2c0, emissiveIntensity: 1.5 }),
-    TAIL = new THREE.MeshStandardMaterial({ color: 0x600000, emissive: 0xff1010, emissiveIntensity: 0.4 });
-  const box = (m, w, h, d, x, y, z, p = body) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; p.add(o); return o; };
-  // nadwozie dolne, maska, bagażnik
-  box(PAINT, WID, 0.5, LEN, 0, 0.6, 0);
-  const hood = box(PAINT, WID - 0.04, 0.08, 1.1, 0, 0.88, 1.38); hood.rotation.x = 0.06;
-  box(PAINT, WID - 0.04, 0.1, 0.7, 0, 0.88, -1.6);
-  box(DARK, WID + 0.04, 0.16, 0.18, 0, 0.42, LEN / 2 + 0.02);     // zderzaki
-  box(DARK, WID + 0.04, 0.16, 0.18, 0, 0.42, -LEN / 2 - 0.02);
-  for (const x of [-0.6, 0.6]) {
-    box(LAMP, 0.32, 0.12, 0.04, x, 0.72, LEN / 2 + 0.005);
-    box(TAIL, 0.3, 0.12, 0.04, x, 0.72, -LEN / 2 - 0.005);
-  }
-  box(CHROME, 0.7, 0.14, 0.03, 0, 0.66, LEN / 2 + 0.01);          // atrapa
-  // kabina: dach, słupki, szyby
-  box(PAINT, WID - 0.14, 0.06, 1.75, 0, 1.42, -0.25);
+  const PAINT = M(golf.paint ?? 0x7a1f1f, { roughness: 0.35, metalness: 0.3 }), DARK = M(0x1a1a1c, { roughness: 0.8 }),
+    TRIM = M(0x2a2a2e), SEAT = M(0x3a3026, { roughness: 0.9 }),
+    GLASS = new THREE.MeshStandardMaterial({ color: 0x9fb8c8, transparent: true, opacity: 0.16, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }),
+    TAIL = new THREE.MeshStandardMaterial({ color: 0x600000, emissive: 0xff1010, emissiveIntensity: 0 });
+  // Wnętrze widoczne tylko z widoku kierowcy (wtedy górna część karoserii Golfa jest schowana, żeby nie zasłaniała).
+  const cab = new THREE.Group(); body.add(cab); cab.visible = false;
+  const box = (m, w, h, d, x, y, z, p = cab) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); p.add(o); return o; };
+  const B = golf.belt, R = golf.roof, ZW = golf.wsBase, ZT = golf.wsTop, ZB = golf.bPillar, ZC = golf.rear;
+  box(PAINT, WID - 0.14, 0.05, ZT - ZC + 0.05, 0, R - 0.03, (ZT + ZC) / 2);          // dach
   const pillar = (x, z0, y0, z1, y1) => {
-    const a = V(x, y0, z0), b = V(x, y1, z1), o = new THREE.Mesh(new THREE.BoxGeometry(0.07, a.distanceTo(b), 0.07), PAINT);
+    const a = new THREE.Vector3(x, y0, z0), b = new THREE.Vector3(x, y1, z1), o = new THREE.Mesh(new THREE.BoxGeometry(0.07, a.distanceTo(b), 0.08), PAINT);
     o.position.copy(a).add(b).multiplyScalar(0.5);
-    o.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()); body.add(o);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); cab.add(o);
   };
-  for (const x of [-(WID / 2 - 0.08), WID / 2 - 0.08]) {
-    pillar(x, 0.95, 0.88, 0.6, 1.42);     // A
-    pillar(x, -0.15, 0.88, -0.15, 1.42);  // B
-    pillar(x, -1.25, 0.88, -1.1, 1.42);   // C
-  }
-  const glass = (w, a, b) => {            // szyba między dwoma krawędziami (dolna a, górna b)
-    const len = a.distanceTo(b), o = new THREE.Mesh(new THREE.PlaneGeometry(w, len), GLASS);
+  for (const x of [-(WID / 2 - 0.09), WID / 2 - 0.09]) { pillar(x, ZW, B, ZT, R); pillar(x, ZB, B, ZB, R); pillar(x, ZC - 0.1, B, ZC, R); }
+  const glass = (w, a, b) => {
+    const o = new THREE.Mesh(new THREE.PlaneGeometry(w, a.distanceTo(b)), GLASS);
     o.position.copy(a).add(b).multiplyScalar(0.5);
-    o.quaternion.setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()); body.add(o); return o;
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); cab.add(o);
   };
-  glass(WID - 0.2, V(0, 0.9, 0.95), V(0, 1.42, 0.6));      // przednia
-  glass(WID - 0.2, V(0, 0.9, -1.25), V(0, 1.42, -1.1));    // tylna
-  for (const x of [-(WID / 2 - 0.07), WID / 2 - 0.07]) {
-    const s = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.5), GLASS); s.position.set(x, 1.16, -0.25); s.rotation.y = Math.PI / 2; body.add(s);
-  }
-  // wnętrze: deska, kierownica, fotele, lusterko
-  box(DARK, WID - 0.12, 0.02, 2.3, 0, 0.86, -0.25);                 // podłoga kabiny
-  box(TRIM, WID - 0.16, 0.14, 0.42, 0, 0.84, 0.8);
-  box(DARK, 0.26, 0.07, 0.05, 0.36, 0.93, 0.58);                     // zegary
-  const wheel = new THREE.Group(); wheel.position.set(0.36, 0.93, 0.42); wheel.rotation.x = -0.6; body.add(wheel);
+  glass(WID - 0.2, new THREE.Vector3(0, B, ZW), new THREE.Vector3(0, R, ZT));
+  box(DARK, WID - 0.14, 0.02, ZW - ZC, 0, B - 0.25, (ZW + ZC) / 2);                    // podłoga
+  for (const x of [-(WID / 2 - 0.06), WID / 2 - 0.06]) box(PAINT, 0.04, 0.3, ZW - ZC, x, B - 0.12, (ZW + ZC) / 2);   // boczki drzwi
+  box(TRIM, WID - 0.16, 0.13, 0.4, 0, B + 0.02, ZW - 0.12);                          // deska
+  box(DARK, 0.26, 0.07, 0.05, 0.36, B + 0.1, ZW - 0.32);                             // zegary
+  const wheel = new THREE.Group(); wheel.position.set(0.36, B + 0.08, ZW - 0.42); wheel.rotation.x = -0.6; cab.add(wheel);
   const steer = new THREE.Group(); wheel.add(steer);
   steer.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.016, 8, 24), DARK));
   { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.02), DARK); steer.add(sp);
     const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.02), DARK); sp2.position.y = -0.08; steer.add(sp2); }
-  for (const x of [0.36, -0.36]) { box(SEAT, 0.5, 0.12, 0.5, x, 0.62, -0.15); box(SEAT, 0.5, 0.6, 0.12, x, 0.95, -0.42).rotation.x = -0.15; }
-  box(SEAT, WID - 0.2, 0.5, 0.5, 0, 0.8, -0.95);
-  box(DARK, 0.2, 0.06, 0.02, 0, 1.33, 0.62);                       // lusterko
-  // koła
-  const wheels = [];
-  for (const [x, z] of [[0.78, WB / 2], [-0.78, WB / 2], [0.78, -WB / 2], [-0.78, -WB / 2]]) {
-    const pivot = new THREE.Group(); pivot.position.set(x, WR, z); root.add(pivot);
-    const spin = new THREE.Group(); pivot.add(spin);
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(WR, WR, 0.2, 18), DARK); t.rotation.z = Math.PI / 2; spin.add(t);
-    const h = new THREE.Mesh(new THREE.CylinderGeometry(WR * 0.55, WR * 0.55, 0.21, 12), CHROME); h.rotation.z = Math.PI / 2; spin.add(h);
-    wheels.push({ pivot, spin, front: z > 0 });
-  }
+  for (const x of [0.36, -0.36]) { box(SEAT, 0.5, 0.12, 0.5, x, B - 0.2, ZB + 0.15); box(SEAT, 0.5, 0.6, 0.12, x, B + 0.1, ZB - 0.12).rotation.x = -0.15; }
+  box(SEAT, WID - 0.2, 0.45, 0.45, 0, B - 0.05, ZC + 0.4);
+  box(DARK, 0.2, 0.06, 0.02, 0, R - 0.1, ZT - 0.05);                                  // lusterko
+  box(TAIL, WID - 0.3, 0.06, 0.02, 0, golf.tailY, -LEN / 2 - 0.01, body);            // światło stopu
+  // koła Golfa: obracają się, przednie skręcają
+  const wheels = golf.wheels.map(w => {
+    const pivot = new THREE.Group(); pivot.position.copy(w.obj.position); root.add(pivot);
+    const spin = new THREE.Group(); pivot.add(spin); w.obj.position.set(0, 0, 0); spin.add(w.obj);
+    return { pivot, spin, front: w.front };
+  });
   const head = new THREE.SpotLight(0xfff0d0, 25, 30, 0.5, 0.5, 1.5);
   head.position.set(0, 0.75, LEN / 2); head.target.position.set(0, 0, LEN / 2 + 10); root.add(head, head.target);
+  let view = 1;
+  const setView = v => { view = v; const inCab = v === 1 && st.driving; cab.visible = inCab; for (const m of golf.cabin) m.visible = !inCab; };
 
-  // ------------------------------------------------------------------ miejsce parkowania: płaski, wolny prostokąt blisko startu
-  const st = { pos: V(), y: 0, h: 0, v: V(), steer: 0, rot: 0, driving: false, slip: 0 };
+  // ------------------------------------------------------------------ stan; Golf stoi tam, gdzie w scenie
+  const st = { pos: new THREE.Vector3(golf.x, 0, golf.z), y: ground(golf.x, golf.z) ?? 0, h: golf.h, v: new THREE.Vector3(), steer: 0, rot: 0, driving: false, slip: 0 };
   const corners = (x, z, h) => {
     const f = [Math.sin(h), Math.cos(h)], r = [Math.cos(h), -Math.sin(h)], pts = [];
     for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]])
       pts.push([x + r[0] * a * WID / 2 + f[0] * b * LEN / 2, z + r[1] * a * WID / 2 + f[1] * b * LEN / 2]);
     return pts;
   };
+  let hitPt = null;
   const fits = (x, z, h, y) => {
-    for (const [px, pz] of corners(x, z, h)) { const g = ground(px, pz); if (g === null || g < -0.1 || Math.abs(g - y) > 0.4) return false; }
+    for (const [px, pz] of corners(x, z, h)) { const g = ground(px, pz); if (g === null || g < -0.1 || Math.abs(g - y) > 0.4) { hitPt = [px, pz]; return false; } }
     return true;
   };
-  {
-    let best = null;
-    for (let r = 4; r < 30 && !best; r += 0.5)
-      for (let a = 0; a < Math.PI * 2 && !best; a += 0.15) {
-        const x = start.x + Math.cos(a) * r, z = start.z + Math.sin(a) * r, g = ground(x, z);
-        if (g === null || (avoid && Math.hypot(x - avoid.x, z - avoid.z) < 6)) continue;
-        for (const h of [0, Math.PI / 2]) if (fits(x, z, h, g) && fits(x, z, h + 0.3, g)) { best = [x, z, h, g]; break; }
-      }
-    best ??= [start.x + 5, start.z, 0, ground(start.x + 5, start.z) ?? 0];
-    st.pos.set(best[0], 0, best[1]); st.h = best[2]; st.y = best[3];
-  }
 
   // ------------------------------------------------------------------ dźwięk
   let eng = null, horn = null, screech = null;
@@ -125,15 +100,42 @@ export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
     for (const n of [eng.o1, eng.o2, eng.n, screech.sn]) n.stop(t + 0.7);
     eng = null; screech = null; hornOff();
   }
-  function hornOn() {
+  let HORN_CURVE = null;
+  function hornOn() {   // klakson: dwa tony (ok. 400 i 500 Hz) przez przester membrany i rezonans tuby
     const ac = fps.vehicle.ac(); if (!ac || horn) return;
-    const g = ac.createGain(); g.gain.value = 0.22; g.connect(fps.vehicle.master());
-    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.7; bp.connect(g);
-    const a = ac.createOscillator(), b = ac.createOscillator(); a.type = b.type = 'square'; a.frequency.value = 415; b.frequency.value = 520;
-    a.connect(bp); b.connect(bp); a.start(); b.start(); horn = { a, b, g };
+    if (!HORN_CURVE) { HORN_CURVE = new Float32Array(512); for (let i = 0; i < 512; i++) { const x = i / 255.5 - 1; HORN_CURVE[i] = Math.tanh(x * 4); } }
+    const g = ac.createGain(); g.gain.setValueAtTime(0, ac.currentTime); g.gain.linearRampToValueAtTime(0.16, ac.currentTime + 0.02); g.connect(fps.vehicle.master());
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200; lp.connect(g);
+    const pk = ac.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1500; pk.Q.value = 1.2; pk.gain.value = 9; pk.connect(lp);
+    const sh = ac.createWaveShaper(); sh.curve = HORN_CURVE; sh.connect(pk);
+    const a = ac.createOscillator(), b = ac.createOscillator(); a.type = b.type = 'sawtooth'; a.frequency.value = 405; b.frequency.value = 507;
+    const ga = ac.createGain(); ga.gain.value = 0.5; a.connect(ga).connect(sh); b.connect(ga);
+    a.start(); b.start(); horn = { a, b, g };
   }
   function hornOff() { if (!horn) return; const ac = fps.vehicle.ac(); horn.g.gain.setTargetAtTime(0, ac.currentTime, 0.02); horn.a.stop(ac.currentTime + 0.1); horn.b.stop(ac.currentTime + 0.1); horn = null; }
-  const thump = k => fps.vehicle.burst(fps.vehicle.ac().currentTime, 0.25, 160, 0.8, Math.min(1.5, k), fps.vehicle.master(), 'lowpass');
+  // Zderzenie: głuchy huk, zgniatana blacha (rezonanse metalu) i przy mocnych uderzeniach brzęk szkła.
+  function crash(k) {
+    const ac = fps.vehicle.ac(); if (!ac) return;
+    const t = ac.currentTime, out = fps.vehicle.master(), burst = fps.vehicle.burst;
+    k = Math.min(1.6, k);
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.3);
+    og.gain.setValueAtTime(0.9 * k, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    o.connect(og).connect(out); o.start(t); o.stop(t + 0.4);
+    burst(t, 0.35, 900, 0.7, 0.9 * k, out, 'lowpass');
+    for (const [f, d] of [[1650, 0.5], [2550, 0.4], [3900, 0.3], [5200, 0.25]]) burst(t + Math.random() * 0.03, d * (0.6 + k * 0.4), f * rnd(0.9, 1.1), 18, 0.35 * k, out);
+    if (k > 0.9) for (let i = 0; i < 7; i++) burst(t + 0.05 + Math.random() * 0.3, 0.06, rnd(4000, 8000), 6, 0.18 * k, out);
+  }
+  function bodyHit(k) {      // potrącenie: miękkie, głuche uderzenie
+    const ac = fps.vehicle.ac(); if (!ac) return;
+    const t = ac.currentTime, out = fps.vehicle.master();
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(50, t + 0.18);
+    og.gain.setValueAtTime(Math.min(1.2, 0.5 + k), t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.connect(og).connect(out); o.start(t); o.stop(t + 0.25);
+    fps.vehicle.burst(t, 0.2, 500, 0.8, Math.min(1, 0.4 + k * 0.5), out, 'lowpass');
+    if (k > 0.6) fps.vehicle.burst(t, 0.25, 1900, 10, 0.2 * k, out);
+  }
 
   // ------------------------------------------------------------------ HUD
   const hud = document.createElement('div');
@@ -144,6 +146,7 @@ export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
 
   // ------------------------------------------------------------------ fizyka
   const f = V(), r = V();
+  let chaseInit = false, camYaw = 0; const camPos = V();
   function update(dt, inp, playerPos) {
     const h = st.h; f.set(Math.sin(h), 0, Math.cos(h)); r.set(Math.cos(h), 0, -Math.sin(h));
     let vF = st.v.dot(f), vS = st.v.dot(r);
@@ -166,7 +169,7 @@ export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
     if (fits(nx, nz, st.h, st.y)) { st.pos.x = nx; st.pos.z = nz; }
     else {
       const sp = st.v.length();
-      if (sp > 2 && fps.vehicle.ac()) thump(sp / 8);
+      if (sp > 1.2) crash(sp / 9);
       st.v.multiplyScalar(-0.25);
       if (!fits(st.pos.x, st.pos.z, st.h, st.y)) st.h += 0.02;       // obrót utknął w przeszkodzie: odsuń
     }
@@ -178,7 +181,7 @@ export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
       const d = n.root.position.clone().sub(st.pos);
       const lf = d.x * f.x + d.z * f.z, lr = d.x * r.x + d.z * r.z;
       if (Math.abs(lf) < LEN / 2 + 0.25 && Math.abs(lr) < WID / 2 + 0.2 && Math.abs(n.root.position.y - st.y) < 1.2) {
-        if (fps.vehicle.hitByCar(n, speed, st.v)) { st.v.multiplyScalar(n.alive ? 0.9 : 0.95); if (fps.vehicle.ac()) thump(0.5 + speed / 12); }
+        if (fps.vehicle.hitByCar(n, speed, st.v)) { st.v.multiplyScalar(n.alive ? 0.9 : 0.95); bodyHit(speed / 12); }
       }
     }
     // wygląd
@@ -188,7 +191,7 @@ export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
     st.rot += vF / WR * dt;
     for (const w of wheels) { w.spin.rotation.x = st.rot; if (w.front) w.pivot.rotation.y = st.steer; }
     steer.rotation.z = -st.steer * 4;
-    TAIL.emissiveIntensity = on && (t < 0 && vF > 0.5 || hand) ? 2 : 0.4;
+    TAIL.emissiveIntensity = on && (t < 0 && vF > 0.5 || hand) ? 2.5 : 0;
     // dźwięk: obroty z biegów
     if (eng) {
       const ac = fps.vehicle.ac(), a = Math.abs(vF), gear = Math.min(4, Math.floor(a / 5.5));
@@ -214,9 +217,9 @@ export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
     get heading() { return st.h; },
     get speed() { return st.v.length(); },
     near: p => p.distanceTo(V(st.pos.x, p.y, st.pos.z)) < 3.2,
-    enter() { st.driving = true; fps.setDriving(true); soundOn(); },
+    enter() { st.driving = true; fps.setDriving(true); soundOn(); setView(view); },
     exit() {   // wysiada po stronie kierowcy, jeśli tam wolno; inaczej po drugiej stronie
-      st.driving = false; fps.setDriving(false); soundOff();
+      st.driving = false; fps.setDriving(false); soundOff(); setView(view);
       for (const side of [1, -1, 0]) {
         const x = st.pos.x + Math.cos(st.h) * side * (WID / 2 + 0.6) - (side ? 0 : Math.sin(st.h) * (LEN / 2 + 0.7));
         const z = st.pos.z - Math.sin(st.h) * side * (WID / 2 + 0.6) - (side ? 0 : Math.cos(st.h) * (LEN / 2 + 0.7));
@@ -224,8 +227,25 @@ export function createCar({ scene, ground, walk: W, fps, start, avoid }) {
       }
       return V(st.pos.x, 0, st.pos.z);
     },
-    eye() { return root.localToWorld(V(0.36, 1.27, -0.3)); },
+    eye() { return root.localToWorld(V(0.36, golf.roof - 0.3, golf.bPillar + 0.05)); },
+    get view() { return view; },
+    toggleView() { setView(view === 1 ? 3 : 1); chaseInit = false; },
+    // Kamera z tyłu: nie jest sztywno przypięta, kąt dogania kierunek auta z opóźnieniem (płynnie po skrętach).
+    chase(dt, yawOff, pitchOff) {
+      const target = root.position.clone().add(V(0, 1.1, 0));
+      if (!chaseInit) { camYaw = st.h; camPos.copy(target); chaseInit = true; }
+      const sp = st.v.length(), moveDir = sp > 2 ? Math.atan2(st.v.x, st.v.z) : st.h;
+      const want = sp > 2 && st.v.dot(V(Math.sin(st.h), 0, Math.cos(st.h))) < 0 ? st.h : moveDir;   // na wstecznym patrz w kierunku auta
+      const d = ((want - camYaw) % TAU + TAU * 1.5) % TAU - Math.PI;
+      camYaw += d * Math.min(1, dt * 2.4);
+      const y = camYaw + yawOff, dist = 6.2, hgt = Math.max(0.6, Math.min(5, 2.3 - pitchOff * 5));
+      const wantPos = target.clone().add(V(-Math.sin(y) * dist, hgt, -Math.cos(y) * dist));
+      const g = ground(wantPos.x, wantPos.z); if (g !== null) wantPos.y = Math.max(wantPos.y, g + 0.5);
+      camPos.lerp(wantPos, Math.min(1, dt * 7));
+      return { pos: camPos, look: target };
+    },
     update, root,
     place(x, z, h) { st.pos.set(x, 0, z); st.h = h; st.v.set(0, 0, 0); st.y = ground(x, z) ?? 0; },
+    get pos() { return st.pos; },
   };
 }
