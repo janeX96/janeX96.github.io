@@ -446,6 +446,7 @@ async function main() {
   const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE, shootables: okolica.shootables, area: { x0: -25, x1: 60, y0: -18, y1: 60 } });
   pose(0);
   const car = createCar({ scene, ground, walk: W, fps, golf });
+  okolica.setAudio(fps.vehicle);
   const camRay = new THREE.Raycaster(), camDir = new THREE.Vector3();
   const camBlockers = statics.filter(m => !/grass|lawn|road|terrain|gravel|sand|dirt|ground|path/i.test(m.name) && (m.geometry.index?.count ?? m.geometry.attributes.position.count) < 300000);
   let touchHand = false, touchHorn = false;

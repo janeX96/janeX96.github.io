@@ -76,6 +76,8 @@ Doszło ok. 20 domów i stodoła (dwuspadowe dachy, okna, część świeci), dro
 żywopłoty, pole i rozkopany plac, a na krańcach ściana lasu. Po całym obszarze (ok. 145 × 200 m) da się chodzić i jeździć Golfem;
 siatka chodzenia jest budowana przy wczytaniu z terenu sceny i nowych obiektów (pliki w `data/` się nie zmieniły).
 Ozdoby: kwiatki w donicach przy drzwiach, widły oparte o ściany, konewki, butelki i puszki po piwie (także przy tarasie sceny).
+Dekoracje reagują na strzały, kij, maczetę i auto: butelki i doniczki rozbijają się na kawałki (z ziemią i kwiatkami),
+puszki, konewki i widły odskakują i się przewracają; puszki można kopać, wchodząc w nie. Dźwięki: szkło, ceramika, blacha.
 Piłki (6 sztuk) mają prostą fizykę: grawitacja, odbicia od ścian i ziemi, toczenie; kopie się je, wchodząc w nie, odlatują po strzale
 i po uderzeniu autem. Postacie pojawiają się nadal w okolicy sceny głównej.
 

@@ -190,6 +190,7 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
       mk(new THREE.IcosahedronGeometry(0.045, 0), Mx.fl[Math.floor(rnd(0, 5))], Math.cos(a) * r, 0.3 + h, Math.sin(a) * r, o);
     }
     mk(new THREE.IcosahedronGeometry(0.14, 1), Mx.stem, 0, 0.36, 0, o);
+    o.userData.kind = 'pot';
     return o;
   }
   function fork() {          // widły oparte o ścianę
@@ -197,6 +198,7 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     mk(new THREE.CylinderGeometry(0.018, 0.018, 1.3, 6), Mx.wood, 0, 0.65, 0, s);
     mk(new THREE.BoxGeometry(0.22, 0.03, 0.03), Mx.steel, 0, 1.32, 0, s);
     for (const x of [-0.1, -0.033, 0.033, 0.1]) mk(new THREE.CylinderGeometry(0.008, 0.004, 0.32, 4), Mx.steel, x, 1.48, 0, s);
+    o.userData.kind = 'fork';
     return o;
   }
   function wateringCan() {
@@ -205,18 +207,21 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     const sp = mk(new THREE.CylinderGeometry(0.015, 0.025, 0.35, 6), Mx.can, 0.2, 0.22, 0, o); sp.rotation.z = -0.9;
     mk(new THREE.CylinderGeometry(0.04, 0.03, 0.04, 8), Mx.can, 0.33, 0.33, 0, o);
     const h = mk(new THREE.TorusGeometry(0.1, 0.012, 6, 12, Math.PI), Mx.can, 0, 0.28, 0, o); h.rotation.y = Math.PI / 2;
+    o.userData.kind = 'can';
     return o;
   }
   function bottle(lying) {
     const o = new THREE.Group(), s = new THREE.Group(), m = rnd() < 0.5 ? Mx.gGreen : Mx.gBrown; o.add(s);
     mk(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 10), m, 0, 0.09, 0, s); mk(new THREE.CylinderGeometry(0.012, 0.03, 0.08, 8), m, 0, 0.22, 0, s);
     if (lying) { s.rotation.z = Math.PI / 2; s.position.y = 0.035; }
+    o.userData.kind = 'bottle';
     return o;
   }
   function tin(lying) {
     const o = new THREE.Group(), s = new THREE.Group(); o.add(s);
     mk(new THREE.CylinderGeometry(0.033, 0.033, 0.12, 12), Mx.tins[Math.floor(rnd(0, 4))], 0, 0.06, 0, s);
     if (lying) { s.rotation.z = Math.PI / 2; s.position.y = 0.033; } else if (rnd() < 0.4) s.scale.y = 0.5;   // zgnieciona
+    o.userData.kind = 'tin';
     return o;
   }
   for (const h of houses) {
@@ -251,7 +256,110 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     balls.push(b);
   }
   const axis = new THREE.Vector3(), q = new THREE.Quaternion();
+  // ---- dekoracje reagują na pociski, kij, maczetę i auto: szkło i doniczki pękają, puszki i reszta odskakują
+  const shoot = balls.map(b => b.m);
+  let sfx = null, ear = new THREE.Vector3();
+  const vol = p => Math.max(0, Math.min(1, 1.2 - p.distanceTo(ear) / 25));
+  function sound(kind, p, k = 1) {
+    if (!sfx || !sfx.ac()) return;
+    const ac = sfx.ac(), t = ac.currentTime, out = sfx.master(), v = vol(p) * k;
+    if (v <= 0.02) return;
+    if (kind === 'glass') for (let i = 0; i < 9; i++) sfx.burst(t + rnd(0, 0.16), rnd(0.05, 0.2), rnd(2800, 7500), 9, 0.35 * v, out);
+    else if (kind === 'pot') {
+      sfx.burst(t, 0.16, 350, 0.8, 0.9 * v, out, 'lowpass');
+      for (let i = 0; i < 5; i++) sfx.burst(t + rnd(0, 0.08), rnd(0.04, 0.1), rnd(1100, 2600), 5, 0.35 * v, out);
+    } else if (kind === 'tin') {
+      for (const f of [2500, 3700, 5100]) sfx.burst(t, 0.22, f * rnd(0.92, 1.08), 30, 0.3 * v, out);
+      sfx.burst(t, 0.03, 1800, 2, 0.4 * v, out);
+    } else sfx.burst(t, 0.18, 600, 1, 0.6 * v, out, 'lowpass');       // konewka, widły: głuchy stuk
+  }
+  const loose = [], shards = [];
+  const regProp = o => o.traverse(m => { if (m.isMesh) { m.userData.onShot = (p, dir, power = 1) => hitProp(o, p, dir, power); shoot.push(m); } });
+  for (const o of props.children) regProp(o);
+  function unreg(o) { o.traverse(m => { const i = shoot.indexOf(m); if (i >= 0) shoot.splice(i, 1); }); }
+  function hitProp(o, p, dir, power) {
+    const kind = o.userData.kind;
+    if (kind === 'bottle' || kind === 'pot') { shatter(o, dir, power); sound(kind === 'bottle' ? 'glass' : 'pot', o.position); return; }
+    // reszta odskakuje jako luźny przedmiot z fizyką
+    let L = loose.find(l => l.o === o);
+    if (!L) { L = { o, v: new THREE.Vector3(), w: new THREE.Vector3(), h: kind === 'tin' ? 0.035 : 0.12, rest: false }; loose.push(L); }
+    const k = kind === 'tin' ? 1 : kind === 'can' ? 0.6 : 0.4;
+    L.v.set(dir.x, Math.max(0, dir.y), dir.z).normalize().multiplyScalar(rnd(3, 6) * power * k).add(new THREE.Vector3(rnd(-0.5, 0.5), rnd(1.5, 3.5) * k, rnd(-0.5, 0.5)));
+    L.w.set(rnd(-15, 15), rnd(-15, 15), rnd(-15, 15)).multiplyScalar(k); L.rest = false;
+    sound(kind === 'tin' ? 'tin' : 'thud', o.position);
+  }
+  function shatter(o, dir, power) {
+    unreg(o); o.updateMatrixWorld(true);
+    const meshes = []; o.traverse(m => { if (m.isMesh) meshes.push(m); });
+    const glass = o.userData.kind === 'bottle', c = o.position.clone().add(new THREE.Vector3(0, glass ? 0.08 : 0.18, 0));
+    for (const m of meshes) {
+      const wp = m.getWorldPosition(new THREE.Vector3());
+      const big = m.geometry.type === 'CylinderGeometry' && m.geometry.parameters.radiusTop > 0.1;   // korpus doniczki / butelki
+      const n = big || glass ? (glass ? 6 : 7) : 1;
+      for (let i = 0; i < n; i++) {
+        const s = glass ? rnd(0.01, 0.03) : big ? rnd(0.04, 0.08) : 0;
+        const piece = s ? new THREE.Mesh(new THREE.TetrahedronGeometry(s), m.material) : m.clone();
+        piece.position.copy(big || glass ? c.clone().add(new THREE.Vector3(rnd(-0.05, 0.05), rnd(-0.05, 0.05), rnd(-0.05, 0.05))) : wp);
+        piece.castShadow = true; scene.add(piece);
+        const v = new THREE.Vector3(dir.x, Math.max(0, dir.y), dir.z).normalize().multiplyScalar(rnd(1, 3.5) * power)
+          .add(new THREE.Vector3(rnd(-1.5, 1.5), rnd(1, 3), rnd(-1.5, 1.5)));
+        shards.push({ o: piece, v, w: new THREE.Vector3(rnd(-20, 20), rnd(-20, 20), rnd(-20, 20)), h: s || 0.02, rest: false });
+      }
+    }
+    if (!glass) for (let i = 0; i < 6; i++) {         // ziemia z doniczki
+      const piece = new THREE.Mesh(new THREE.IcosahedronGeometry(rnd(0.02, 0.04), 0), Mx.soil); piece.position.copy(c); scene.add(piece);
+      shards.push({ o: piece, v: new THREE.Vector3(rnd(-1.5, 1.5), rnd(0.5, 2.5), rnd(-1.5, 1.5)), w: new THREE.Vector3(), h: 0.02, rest: false });
+    }
+    o.removeFromParent();
+    while (shards.length > 400) scene.remove(shards.shift().o);
+  }
+  function stepBody(b, dt, bounce) {
+    if (b.rest) return;
+    const p = b.o.position;
+    b.v.y -= 9.8 * dt;
+    const nx = p.x + b.v.x * dt, nz = p.z + b.v.z * dt;
+    const gx = ground(nx, p.z), gz = ground(p.x, nz);
+    if (gx === null || gx - p.y > 0.3) b.v.x *= -0.4; else p.x = nx;
+    if (gz === null || gz - p.y > 0.3) b.v.z *= -0.4; else p.z = nz;
+    p.y += b.v.y * dt;
+    b.o.rotation.x += b.w.x * dt; b.o.rotation.y += b.w.y * dt; b.o.rotation.z += b.w.z * dt;
+    const gy = (ground(p.x, p.z) ?? p.y) + b.h;
+    if (p.y < gy) {
+      p.y = gy;
+      if (b.v.y < -1.5) { b.v.y *= -bounce; b.v.x *= 0.6; b.v.z *= 0.6; b.w.multiplyScalar(0.6); if (b.sound) sound(b.sound, p, 0.4); }
+      else {
+        b.v.y = 0; const f = Math.exp(-dt * 4); b.v.x *= f; b.v.z *= f; b.w.multiplyScalar(f);
+        if (Math.hypot(b.v.x, b.v.z) < 0.08) { b.rest = true; if (b.lie) b.lie(); }
+      }
+    }
+  }
+  function updateProps(dt, player, playerVel, car) {
+    if (player) ear.copy(player); else if (car) ear.set(car.pos.x, car.y + 1.2, car.pos.z);
+    // auto rozbija i odrzuca dekoracje
+    if (car && car.speed > 1) {
+      const c = car.pos, h = car.heading, dir = car.vel.clone().normalize();
+      for (const o of [...props.children]) {
+        const rx = o.position.x - c.x, rz = o.position.z - c.z;
+        const lf = rx * Math.sin(h) + rz * Math.cos(h), lr = rx * Math.cos(h) - rz * Math.sin(h);
+        if (Math.abs(lf) < car.len / 2 + 0.1 && Math.abs(lr) < car.wid / 2 + 0.1 && (!o.userData.carCool || o.userData.carCool < performance.now()))
+          { o.userData.carCool = performance.now() + 400; hitProp(o, o.position, dir, 0.6 + car.speed / 6); }
+      }
+    }
+    // gracz kopie puszki, w które wejdzie
+    if (player) for (const o of props.children) {
+      if (o.userData.kind !== 'tin') continue;
+      const dx = o.position.x - player.x, dz = o.position.z - player.z;
+      if (Math.hypot(dx, dz) < 0.35 && Math.hypot(playerVel.x, playerVel.z) > 0.5 && (!o.userData.kickCool || o.userData.kickCool < performance.now())) {
+        o.userData.kickCool = performance.now() + 300;
+        hitProp(o, o.position, new THREE.Vector3(playerVel.x, 0.2, playerVel.z).normalize(), 0.5);
+      }
+    }
+    for (const L of loose) { L.sound = L.o.userData.kind === 'tin' ? 'tin' : 'thud'; stepBody(L, dt, 0.35); }
+    for (const s of shards) stepBody(s, dt, 0.25);
+  }
+
   function updateBalls(dt, player, playerVel, car) {
+    updateProps(dt, player, playerVel, car);
     for (const b of balls) {
       const p = b.m.position, v = b.v;
       // dotyk gracza: kopnięcie
@@ -289,5 +397,5 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
       if (sp > 0.01) { axis.set(v.z, 0, -v.x).normalize(); q.setFromAxisAngle(axis, sp * dt / BR); b.m.quaternion.premultiply(q); }
     }
   }
-  return { statics, shootables: balls.map(b => b.m), updateBalls };
+  return { statics, shootables: shoot, updateBalls, setAudio: v => { sfx = v; } };
 }
