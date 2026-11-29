@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `car.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `car.js`, `okolica.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -68,3 +68,22 @@ Potrącenia (tylko fikcyjne postacie): do 14 km/h przewraca (postać wstaje po o
 od 29 km/h urywa kończyny: im szybciej, tym więcej (od ok. 50 km/h wszystkie i głowę). Postacie z nagrania nie są kolizją.
 Licznik u góry pokazuje wszystkich zabitych i osobno Basię.
 Skok zachowuje pęd: puszczenie W w powietrzu nie zatrzymuje postaci.
+
+## Okolica (okolica.js)
+
+Mapa jest poszerzona na podstawie zdjęcia satelitarnego (ok. 0,14 m na piksel; południe zdjęcia = +x sceny, wschód = +y w głąb lądu).
+Doszło ok. 20 domów i stodoła (dwuspadowe dachy, okna, część świeci), drogi szutrowe jak na zdjęciu, drzewa liściaste i świerki,
+żywopłoty, pole i rozkopany plac, a na krańcach ściana lasu. Po całym obszarze (ok. 145 × 200 m) da się chodzić i jeździć Golfem;
+siatka chodzenia jest budowana przy wczytaniu z terenu sceny i nowych obiektów (pliki w `data/` się nie zmieniły).
+Ozdoby: kwiatki w donicach przy drzwiach, widły oparte o ściany, konewki, butelki i puszki po piwie (także przy tarasie sceny).
+Piłki (6 sztuk) mają prostą fizykę: grawitacja, odbicia od ścian i ziemi, toczenie; kopie się je, wchodząc w nie, odlatują po strzale
+i po uderzeniu autem. Postacie pojawiają się nadal w okolicy sceny głównej.
+
+## Broń do walki wręcz i głosy
+
+5 kij baseballowy, 6 maczeta; trzeba podejść na mniej niż ok. 1 m (zasięg liczony od kamery do trafionego miejsca, do 1,25 m).
+Kij: w głowę ogłusza (postać leży ok. 5 s), w inne miejsce przewraca; leżącą postać zabija ok. 5 uderzeń, potem kij czasem odbija części ciała.
+Maczeta: odcina trafioną część (głowa = śmierć), w tors trzeba 3 cięć, żeby postać padła, potem dobicie 1–3 cięciami (zwykle 2).
+Dźwięki: świst zamachu, uderzenie drewna/cięcie, osobny dźwięk w ścianę. Postacie jęczą i chrząkają po obrażeniach (losowe warianty,
+syntezowane, stała wysokość głosu dla danej postaci), przy śmierci w 60% przypadków słychać dźwięk konania. Strzał w głowę i odcięcie
+głowy są bez jęku.

@@ -11,7 +11,7 @@ const MIN_H = -0.1;         // poniżej tej wysokości jest woda
 
 const PHRASES = ['Basia też idzie?', 'Ładnie?', 'Ale ci zajebię!', 'Dzień dobry!', 'Pan idzie?'];
 
-export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
+export function createFps({ scene, camera, ground, walk: W, statics, muted, shootables = [], area = null }) {
   // ------------------------------------------------------------------ dźwięk
   let ac = null, master = null, noiseBuf = null, DIST = null;
   function audioStart() {
@@ -212,7 +212,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     return { root, body, parts, arms, legs };
   }
 
-  const X0 = W.x0, X1 = W.x0 + W.w * W.cell, Z0 = -(W.y0 + W.h * W.cell), Z1 = -W.y0;
+  // obszar, w którym pojawiają się postacie (Blender x, y); domyślnie cała siatka
+  const X0 = area ? area.x0 : W.x0, X1 = area ? area.x1 : W.x0 + W.w * W.cell, Z0 = area ? -area.y1 : -(W.y0 + W.h * W.cell), Z1 = area ? -area.y0 : -W.y0;
   const okH = h => h !== null && h > MIN_H;
   function goodSpot(x, z) {
     const h = ground(x, z);
@@ -444,7 +445,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
 
   let kills = 0, basiaKills = 0;
   const showKills = () => { hud.kills.textContent = `Zabici: ${kills} · Basia: ${basiaKills}`; };
-  function die(npc, dir) {
+  function die(npc, dir, cause) {
+    deathCry(npc, cause);
     npc.alive = false; npc.deadT = 0;
     const fwd = V(Math.sin(npc.heading), 0, Math.cos(npc.heading));
     npc.deadRot = npc.prone ? Math.PI / 2 : (dir.dot(fwd) > 0 ? 1 : -1) * Math.PI / 2;
@@ -463,10 +465,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
       npc.knock = 3.5; npc.panic = 25; npc.hurt = true;
       const fwd = V(Math.sin(npc.heading), 0, Math.cos(npc.heading));
       npc.deadRot = (dir.dot(fwd) > 0 ? 1 : -1) * Math.PI / 2;
+      pain(npc);
       return true;
     }
     if (npc.alive) {
-      die(npc, dir);
+      die(npc, dir, 'body');
       const g = ground(p.x, p.z) ?? p.y;
       for (let i = 0; i < 4; i++) splat(p.x + rnd(-0.4, 0.4) + dir.x * 0.5, g, p.z + rnd(-0.4, 0.4) + dir.z * 0.5, rnd(0.3, 0.6));
       npc.pool = 1.5;     // kałuża rośnie jeszcze chwilę pod ciałem
@@ -492,17 +495,14 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     if (part === 'torso') {
       if (npc.alive) {
         npc.torso++; npc.hurt = true;
-        if (npc.torso >= 2 || npc.limbs > 0) die(npc, dir); else npc.panic = 20;
+        if (npc.torso >= 2 || npc.limbs > 0) die(npc, dir, 'body'); else { npc.panic = 20; pain(npc); }
       }
       return;
     }
     const cut = detach(npc, part, dir);
     if (!npc.alive || !cut) return;
-    if (part === 'head') { die(npc, dir); return; }
-    npc.limbs++; npc.panic = 25; npc.hurt = true; npc.voiceT = Math.min(npc.voiceT, 0.1);
-    if (part.startsWith('arm')) npc.armsLost = (npc.armsLost || 0) + 1;
-    if (part.startsWith('leg')) { npc.legsLost++; npc.prone = true; npc.target = null; }
-    if (npc.armsLost === 2 && npc.legsLost === 2 && !npc.rolling) { npc.rolling = true; npc.rollT = 0; npc.roll = 0; }
+    if (part === 'head') { die(npc, dir, 'head'); return; }      // strzał w głowę: bez jęku
+    limbOff(npc, part, dir); pain(npc);
   }
 
   // ------------------------------------------------------------------ bronie
@@ -537,6 +537,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     { name: 'Snajperka', mag: 5, auto: false, delay: 1.1, cycle: true, reload: 'mag', reloadT: 2.6, punch: 0.06, yawJ: 0.01,
       spread0: 0, spreadK: 0, hipSpread: 0.035, kick: 0.06, fov: 12, scope: true, hip: V(0.19, -0.2, -0.32), ads: V(0, -0.09, -0.2),
       muzzle: V(0, 0.01, -0.95), snd: [5000, 180, 1.4, 1.7, 90, 1.5] },
+    { name: 'Kij baseballowy', melee: 'bat', mag: 1, auto: false, delay: 0.6, punch: 0, yawJ: 0, spread0: 0, spreadK: 0, kick: 0,
+      fov: 65, hip: V(0.3, -0.42, -0.5), ads: V(0.3, -0.42, -0.5), muzzle: V(), snd: [1, 1, 1, 0, 1, 0] },
+    { name: 'Maczeta', melee: 'machete', mag: 1, auto: false, delay: 0.45, punch: 0, yawJ: 0, spread0: 0, spreadK: 0, kick: 0,
+      fov: 65, hip: V(0.26, -0.33, -0.48), ads: V(0.26, -0.33, -0.48), muzzle: V(), snd: [1, 1, 1, 0, 1, 0] },
   ];
   for (const w of WEAPONS) { w.ammo = w.mag; w.g = new THREE.Group(); w.g.visible = false; rig.add(w.g); }
   { // strzelba
@@ -589,6 +593,23 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     gp(bolt, BOX, metal, 0.05, 0.012, 0.012, 0.025, 0, 0);
     gp(bolt, SPH, metal, 0.012, 0.012, 0.012, 0.05, 0, 0);
   }
+  { // kij baseballowy: trzymany nad barkiem, zwęża się do rękojeści
+    const g = WEAPONS[4].g, s = new THREE.Group(); g.add(s); s.rotation.set(-0.35, 0, -0.4);
+    const bat = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.016, 0.82, 12), mat(0xb88a52)); bat.position.y = 0.36; s.add(bat);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 8), mat(0xb88a52)); cap.position.y = 0.77; s.add(cap);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.16, 10), mat(0x202020)); grip.position.y = -0.04; s.add(grip);
+    const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 10), mat(0x202020)); knob.position.y = -0.13; s.add(knob);
+    WEAPONS[4].moving = s;
+  }
+  { // maczeta: czarna rękojeść, szerokie ostrze
+    const g = WEAPONS[5].g, s = new THREE.Group(); g.add(s); s.rotation.set(-0.55, 0.2, 0.25);
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.14, 0.035), mat(0x151515)); h.position.y = 0; s.add(h);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.015, 0.05), metal); guard.position.y = 0.075; s.add(guard);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.46, 0.05), new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.85, roughness: 0.3 }));
+    blade.position.set(0, 0.31, 0.008); s.add(blade);
+    const tip = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.07, 0.06), blade.material); tip.position.set(0, 0.55, 0.014); tip.rotation.x = 0.3; s.add(tip);
+    WEAPONS[5].moving = s;
+  }
   rig.traverse(o => { if (o.isMesh) o.renderOrder = 10; });
 
   function sndShot(w) {
@@ -605,7 +626,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   const sndMag = (d, f) => { if (ac) burst(ac.currentTime + d, 0.05, f, 3, 0.5); };
 
   let curI = 0, cur = WEAPONS[0], state = 'switch', st = 0, cool = 0, recoil = 0, flashT = 0, tilt = 1, bob = 0;
-  let driving = false;
+  let driving = false, swung = false;
   let started = false, spread = 0, trigger = false, aiming = false, aimK = 0, burstN = 0, sinceShot = 9, magIn = false, speedNow = 0;
   const punch = { x: 0, y: 0 };
   const lastCam = V(), BASE_FOV = camera.fov;
@@ -625,9 +646,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     const moving = Math.min(1, speedNow / 3);
     const sp = (w.spread0 + spread * w.spreadK) * (aimK > 0.5 ? 0.35 : 1) * (1 + moving) + (aimK < 0.9 ? w.hipSpread || 0 : 0);
     if (sp > 0) ray.ray.direction.add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(sp)).normalize();
-    const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...statics], false)[0];
+    const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...shootables, ...statics], false)[0];
     if (!hit) return;
-    if (hit.object.userData.deb) kickDebris(hit.object.userData.deb, hit.point, ray.ray.direction.clone());
+    if (hit.object.userData.onShot) { hit.object.userData.onShot(hit.point, ray.ray.direction.clone()); dust(hit.point, ray.ray.direction.clone().negate()); }
+    else if (hit.object.userData.deb) kickDebris(hit.object.userData.deb, hit.point, ray.ray.direction.clone());
     else if (hit.object.userData.hit) damage(hit.object.userData.hit, hit.point, ray.ray.direction.clone());
     else {
       const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : ray.ray.direction.clone().negate();
@@ -637,6 +659,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   function fire() {
     const w = cur;
     if (!started || driving || state === 'switch' || cool > 0) return false;
+    if (w.melee) {                       // zamach; trafienie liczone w połowie ruchu
+      if (state !== 'idle') return false;
+      state = 'swing'; st = 0; cool = w.delay; swung = false; sndWhoosh(w.melee === 'bat');
+      return true;
+    }
     if (state === 'reload') { if (w.reload === 'shell' && w.ammo > 0) state = 'idle'; else return false; }
     if (state !== 'idle') return false;
     if (w.ammo <= 0) { sndDry(); cool = 0.25; reload(); return false; }
@@ -654,6 +681,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   }
   function reload() {
     const w = cur;
+    if (w.melee) return;
     if (state !== 'idle' || w.ammo >= w.mag) return;
     state = 'reload'; st = 0; magIn = false;
     if (w.reload === 'mag') sndMag(0.05, 1300);
@@ -677,6 +705,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
         if (st >= w.reloadT) { w.ammo = w.mag; state = 'idle'; sndMag(0, 1700); sndMag(0.12, 1000); updateHud(); }
       }
     } else if (state === 'switch' && st >= 0.35) { state = 'idle'; updateHud(); }
+    else if (state === 'swing') {
+      if (!swung && st >= w.delay * 0.28) { swung = true; meleeTrace(w); }
+      if (st >= w.delay) state = 'idle';
+    }
     if (state === 'idle' && w.ammo === 0 && cool <= 0) reload();
     if (w === WEAPONS[1]) w.moving.position.z = recoil * 0.03;
 
@@ -694,6 +726,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     const p = V().lerpVectors(w.hip, w.ads, aimK);
     rig.position.set(p.x + Math.sin(bob) * ba, p.y - tilt * 0.08 + Math.abs(Math.cos(bob)) * ba - recoil * 0.01, p.z + recoil * w.kick);
     rig.rotation.set(recoil * w.kick * 3 + tilt * 0.25, 0.03 * (1 - aimK), tilt * 0.6);
+    if (state === 'swing') {     // zamach: od prawego barku w lewo i w dół, potem powrót
+      const T = w.delay, k = st < T * 0.18 ? st / (T * 0.18) : st < T * 0.4 ? 1 - (st - T * 0.18) / (T * 0.22) * 2 : -1 + (st - T * 0.4) / (T * 0.6);
+      rig.rotation.z += k * 0.9; rig.rotation.y += k * 0.8; rig.rotation.x += -Math.abs(k) * 0.2;
+      rig.position.x -= k * 0.14; rig.position.y += k * 0.05;
+    }
     flashT -= dt;
     flash.visible = flashT > 0; flash.scale.setScalar(rnd(0.15, 0.28)); flash.material.rotation = rnd(0, TAU);
     flashLight.intensity = flashT > 0 ? 30 : 0;
@@ -702,6 +739,142 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     const sc = w.scope ? Math.max(0, (aimK - 0.7) / 0.3) : 0;
     hud.scope.style.opacity = sc; rig.visible = sc < 0.5 && !driving;
     hud.ammo.style.display = hud.list.style.display = driving ? 'none' : '';
+  }
+
+  // ------------------------------------------------------------------ głosy postaci: ból, chrząknięcia, śmierć
+  // Syntezowane: piła -> lekki przester -> formanty samogłoski; wysokość głosu stała dla danej postaci.
+  const VOWELS = { a: [800, 1200, 2600], o: [500, 900, 2500], e: [520, 1800, 2600], u: [350, 800, 2300], n: [300, 1100, 2500] };
+  const CALLS = {
+    pain: [[0.3, 'a', 1.3, 0.8], [0.5, 'a', 1.35, 0.7], [0.38, 'o', 1.2, 0.75], [0.26, 'e', 1.45, 0.9], [0.6, 'o', 1.25, 0.6]],
+    grunt: [[0.16, 'u', 1.0, 0.8], [0.2, 'o', 1.05, 0.8], [0.14, 'n', 1.0, 0.9], [0.22, 'a', 0.95, 0.75]],
+    death: [[1.3, 'a', 1.2, 0.5], [1.0, 'o', 1.1, 0.45], [1.6, 'a', 1.35, 0.4], [0.9, 'u', 1.0, 0.5]],
+  };
+  function vocal(npc, kind) {
+    if (!ac || !started) return;
+    const now = ac.currentTime;
+    if (kind !== 'death' && (npc.voiceUntil || 0) > now) return;
+    const woman = npc.kind === 'woman';
+    const f0 = npc.vf0 ??= woman ? rnd(290, 320) : rnd(95, 150);
+    const [dur, vw, up, down] = pick(CALLS[kind]), fk = woman ? 1.18 : 1;
+    const t0 = now + 0.02, head = npc.root.position.clone().add(V(0, npc.alive && !npc.knock && !npc.prone ? 1.5 : 0.35, 0));
+    const pn = panner(head, 2.5);
+    const env = ac.createGain(); env.gain.value = 0; env.connect(pn);
+    const osc = ac.createOscillator(); osc.type = 'sawtooth';
+    const pre = ac.createGain(); pre.gain.value = 0.35; const sh = ac.createWaveShaper(); sh.curve = DIST;
+    osc.connect(pre).connect(sh);
+    VOWELS[vw].forEach((f, i) => {
+      const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f * fk; b.Q.value = 6 + i * 2;
+      const g = ac.createGain(); g.gain.value = [3, 1.6, 0.6][i]; sh.connect(b).connect(g).connect(env);
+    });
+    const ns = noise(), nf = ac.createBiquadFilter(), ng = ac.createGain();
+    nf.type = 'bandpass'; nf.frequency.value = 1500; nf.Q.value = 0.7; ng.gain.value = kind === 'death' ? 0.22 : 0.1;
+    ns.connect(nf).connect(ng).connect(env);
+    const jit = ac.createOscillator(), jg = ac.createGain(); jit.frequency.value = rnd(18, 28); jg.gain.value = f0 * 0.03;
+    jit.connect(jg).connect(osc.frequency);
+    osc.frequency.setValueAtTime(f0 * up, t0); osc.frequency.exponentialRampToValueAtTime(f0 * down, t0 + dur);
+    const vol = (woman ? 0.22 : 0.35) * (kind === 'grunt' ? 0.7 : 1);
+    env.gain.linearRampToValueAtTime(vol, t0 + 0.03); env.gain.setValueAtTime(vol, t0 + dur * 0.55);
+    env.gain.linearRampToValueAtTime(0, t0 + dur);
+    let end = t0 + dur;
+    if (kind === 'death') {   // na końcu wydech
+      const g2 = ac.createGain(); g2.gain.setValueAtTime(0, end); g2.gain.linearRampToValueAtTime(0.12, end + 0.1); g2.gain.linearRampToValueAtTime(0, end + 0.7);
+      const n2 = noise(), f2 = ac.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 900; f2.Q.value = 0.6;
+      n2.connect(f2).connect(g2).connect(pn); n2.start(end); n2.stop(end + 0.75); end += 0.75;
+    }
+    for (const n of [osc, ns, jit]) { n.start(t0); n.stop(t0 + dur + 0.05); }
+    npc.voiceUntil = end + 0.1;
+    if (woman) npc.voiceT = Math.max(npc.voiceT, end - now + 0.3);   // Basia na chwilę przestaje krzyczeć
+  }
+  const pain = npc => vocal(npc, Math.random() < 0.35 ? 'grunt' : 'pain');
+  const deathCry = (npc, cause) => { if (cause !== 'head' && Math.random() < 0.6) vocal(npc, 'death'); };
+
+  // ------------------------------------------------------------------ walka wręcz: kij i maczeta (zasięg ok. 1 m)
+  function sndWhoosh(heavy) {
+    if (!ac) return; const t = ac.currentTime;
+    const s = noise(), f = ac.createBiquadFilter(), g = ac.createGain();
+    f.type = 'bandpass'; f.Q.value = 2; f.frequency.setValueAtTime(heavy ? 300 : 600, t); f.frequency.exponentialRampToValueAtTime(heavy ? 1100 : 2200, t + 0.16);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.35, t + 0.08); g.gain.linearRampToValueAtTime(0, t + 0.22);
+    s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 0.25);
+  }
+  function sndMelee(p, kind, flesh) {
+    if (!ac) return; const t = ac.currentTime, out = panner(p, 2);
+    if (kind === 'bat') {
+      const o = ac.createOscillator(), og = ac.createGain();
+      o.frequency.setValueAtTime(flesh ? 140 : 220, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.15);
+      og.gain.setValueAtTime(1.2, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      o.connect(og).connect(out); o.start(t); o.stop(t + 0.2);
+      burst(t, 0.12, flesh ? 500 : 1400, 0.8, 1.1, out, 'lowpass');
+      if (!flesh || Math.random() < 0.4) burst(t, 0.05, 2400, 4, 0.5, out);       // trzask drewna / kości
+    } else {
+      const s = noise(), f = ac.createBiquadFilter(), g = ac.createGain();
+      f.type = 'bandpass'; f.Q.value = 3; f.frequency.setValueAtTime(4200, t); f.frequency.exponentialRampToValueAtTime(1200, t + 0.12);
+      g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      s.connect(f).connect(g).connect(out); s.start(t); s.stop(t + 0.16);
+      if (flesh) burst(t + 0.02, 0.18, 380, 0.8, 1.0, out, 'lowpass');            // mokre cięcie
+      else burst(t, 0.3, 3300, 25, 0.5, out);                                         // brzęk o ścianę
+    }
+  }
+  const fallDir = (npc, dir) => { const fwd = V(Math.sin(npc.heading), 0, Math.cos(npc.heading)); npc.deadRot = (dir.dot(fwd) > 0 ? 1 : -1) * Math.PI / 2; };
+  function limbOff(npc, part, dir) {        // wspólne skutki utraty kończyny (strzał lub maczeta)
+    npc.limbs++; npc.panic = 25; npc.hurt = true; npc.voiceT = Math.min(npc.voiceT, 0.1);
+    if (part.startsWith('arm')) npc.armsLost = (npc.armsLost || 0) + 1;
+    if (part.startsWith('leg')) { npc.legsLost++; npc.prone = true; npc.target = null; }
+    if (npc.armsLost === 2 && npc.legsLost === 2 && !npc.rolling) { npc.rolling = true; npc.rollT = 0; npc.roll = 0; }
+  }
+  function meleeHit({ npc, part }, point, dir, kind) {
+    const bat = kind === 'bat';
+    bloodBurst(point, dir, bat ? 8 : 22); sndMelee(point, kind, true); marker();
+    if (!npc.alive) {                         // zwłoki: kij czasem, maczeta zawsze odcina trafioną część
+      if (part !== 'torso' && (!bat || Math.random() < 0.35)) detach(npc, part, dir);
+      return;
+    }
+    const lying = npc.knock > 0 || npc.prone;
+    if (bat) {
+      if (lying) {                            // leżącego: po ok. 5 uderzeniach ginie
+        npc.beat = (npc.beat || 0) + 1; npc.knock = Math.max(npc.knock || 0, 3);
+        if (npc.beat >= 5) { die(npc, dir, part === 'head' ? 'head' : 'body'); return; }
+        if (part !== 'head') pain(npc);
+        return;
+      }
+      npc.knock = part === 'head' ? 5 : 3.2; npc.panic = 25; npc.hurt = true; fallDir(npc, dir);   // głowa ogłusza, reszta przewraca
+      npc.beat = (npc.beat || 0) + 1;
+      if (part === 'head') vocal(npc, 'grunt'); else pain(npc);
+      return;
+    }
+    // maczeta
+    if (part === 'head') { detach(npc, 'head', dir); die(npc, dir, 'head'); return; }
+    if (part === 'torso') {
+      if (!npc.down) {
+        npc.cuts = (npc.cuts || 0) + 1;
+        if (npc.cuts >= 3) { npc.down = true; npc.knock = 1e9; fallDir(npc, dir); npc.finNeed = Math.random() < 0.2 ? 1 : Math.random() < 0.8 ? 2 : 3; npc.fin = 0; }
+        else npc.panic = 25;
+        pain(npc);
+      } else {
+        npc.fin++;
+        if (npc.fin >= npc.finNeed) die(npc, dir, 'body'); else pain(npc);
+      }
+      return;
+    }
+    if (detach(npc, part, dir)) { limbOff(npc, part, dir); pain(npc); }
+  }
+  function meleeTrace(w) {
+    camera.updateMatrixWorld();
+    const offs = [[0, 0], [0.05, 0], [-0.05, 0], [0, 0.06], [0, -0.06], [0.1, -0.04], [-0.1, -0.04], [0, -0.14]];
+    ray.far = 2.3;
+    for (const [ox, oy] of offs) {
+      ray.setFromCamera(new THREE.Vector2(ox, oy), camera);
+      const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...shootables, ...statics], false)[0];
+      if (!hit) continue;
+      const reach = Math.hypot(hit.point.x - camera.position.x, hit.point.z - camera.position.z);
+      if (reach > 1.25) continue;
+      const dir = ray.ray.direction.clone(); dir.y = Math.max(dir.y, -0.2); dir.normalize();
+      if (hit.object.userData.onShot) hit.object.userData.onShot(hit.point, dir.clone().multiplyScalar(0.8));
+      else if (hit.object.userData.deb) kickDebris(hit.object.userData.deb, hit.point, dir);
+      else if (hit.object.userData.hit) meleeHit(hit.object.userData.hit, hit.point, dir, w.melee);
+      else { sndMelee(hit.point, w.melee, false); dust(hit.point, dir.clone().negate()); }
+      break;
+    }
+    ray.far = 150;
   }
 
   // ------------------------------------------------------------------ HUD
@@ -736,6 +909,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   function updateHud() {
     const w = cur;
     hud.list.innerHTML = WEAPONS.map((x, i) => `<span class="${x === w ? 'on' : ''}">${i + 1} ${x.name}</span>`).join('<br>');
+    if (w.melee) { hud.ammo.innerHTML = `<small>${w.name}</small>`; return; }
     const bar = w.mag <= 12 ? `${'▮'.repeat(w.ammo)}${'▯'.repeat(w.mag - w.ammo)} ` : '';
     hud.ammo.innerHTML = `${bar}${w.ammo} <small>/ ${w.mag}${state === 'reload' ? ' · przeładowanie' : ''}</small>`;
   }
@@ -797,7 +971,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     update, reload, select, punch,
     press() { trigger = true; fire(); },
     release() { trigger = false; },
-    toggleAim() { if (started) aiming = !aiming; },
+    toggleAim() { if (started && !cur.melee) aiming = !aiming; },
     cycle(d) { select(curI + d); },
     sens: () => camera.fov / BASE_FOV,     // wolniejsze rozglądanie przy zbliżeniu
     debug: { npcs, hitMeshes, spawn, damage, fire, get w() { return cur; }, get aiming() { return aimK; } },

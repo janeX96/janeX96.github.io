@@ -246,6 +246,6 @@ export function createCar({ scene, ground, walk: W, fps, golf }) {
     },
     update, root,
     place(x, z, h) { st.pos.set(x, 0, z); st.h = h; st.v.set(0, 0, 0); st.y = ground(x, z) ?? 0; },
-    get pos() { return st.pos; },
+    get pos() { return st.pos; }, get vel() { return st.v; }, get y() { return st.y; }, len: LEN, wid: WID,
   };
 }

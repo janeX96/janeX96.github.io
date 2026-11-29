@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createFps } from './fps.js';
 import { createCar } from './car.js';
+import * as OK from './okolica.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 
@@ -152,7 +153,7 @@ async function main() {
   }
 
   // ---- chodzenie po terenie
-  const W = S.walk, grid = new Int16Array(walkBuf);
+  let W = S.walk, grid = new Int16Array(walkBuf), gravelTex = null;
   const ground = (x, z) => {       // three: (x, y w górę, z) ; Blender: y = -z
     const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
     if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) return null;
@@ -277,7 +278,7 @@ async function main() {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128;
     { const c = cv.getContext('2d'); c.fillStyle = '#6f675b'; c.fillRect(0, 0, 128, 128);
       for (let i = 0; i < 2600; i++) { const v = 70 + Math.random() * 90 | 0; c.fillStyle = `rgb(${v + 10},${v + 4},${v - 8})`; const s = Math.random() * 2.6 + 0.6; c.fillRect(Math.random() * 128, Math.random() * 128, s, s); } }
-    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace;
+    const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; gravelTex = tex;
     const P = [], UV = [], IDX = [], HW = 1.7;
     let dist = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -298,6 +299,51 @@ async function main() {
     road.receiveShadow = true; scene.add(road);
   }
 
+  // 4) Większa mapa: nowa siatka chodzenia (teren sceny + płaski grunt dookoła) i okolica ze zdjęcia satelitarnego.
+  {
+    const NW = { x0: OK.BOUNDS.x0, y0: OK.BOUNDS.y0, cell: 0.25 };
+    NW.w = Math.round((OK.BOUNDS.x1 - NW.x0) / NW.cell); NW.h = Math.round((OK.BOUNDS.y1 - NW.y0) / NW.cell);
+    const N = NW.w * NW.h, terr = new Float32Array(N).fill(NaN), obst = new Uint8Array(N);
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const sample = (mesh, step, fn) => {
+      const P = mesh.geometry.attributes.position.array, I = mesh.geometry.index.array;
+      for (let t = 0; t < I.length; t += 3) {
+        a.fromArray(P, I[t] * 3); b.fromArray(P, I[t + 1] * 3); c.fromArray(P, I[t + 2] * 3);
+        const n = Math.min(600, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), a.distanceTo(c)) / step));
+        for (let u = 0; u <= n; u++) for (let v = 0; u + v <= n; v++) {
+          const fu = u / n, fv = v / n, fw = 1 - fu - fv;
+          const x = a.x * fw + b.x * fu + c.x * fv, y = a.y * fw + b.y * fu + c.y * fv, by_ = -(a.z * fw + b.z * fu + c.z * fv);
+          const ix = Math.floor((x - NW.x0) / NW.cell), iy = Math.floor((by_ - NW.y0) / NW.cell);
+          if (ix >= 0 && iy >= 0 && ix < NW.w && iy < NW.h) fn(iy * NW.w + ix, y);
+        }
+      }
+    };
+    const oldIn = (x, by_) => x >= W.x0 && x < W.x0 + W.w * W.cell && by_ >= W.y0 && by_ < W.y0 + W.h * W.cell;
+    for (const m of envMeshes) if (/^M_(grass|gravel)$/.test(m.name)) sample(m, 0.2, (i, y) => { if (!(terr[i] >= y)) terr[i] = y; });
+    for (let pass = 0; pass < 2; pass++) for (let i = NW.w; i < N - NW.w; i++) if (isNaN(terr[i])) {   // łatanie dziur w rastrze terenu
+      let s = 0, n = 0; for (const j of [i - 1, i + 1, i - NW.w, i + NW.w]) if (!isNaN(terr[j])) { s += terr[j]; n++; }
+      if (n >= 2) terr[i] = s / n;
+    }
+    for (const m of envMeshes) if (!/^M_(grass|gravel|water|farforest|moon|moonpath)$/.test(m.name) && !m.material.transparent)
+      sample(m, 0.3, (i, y) => { const h = y - terr[i]; if (h > 0.45 && h < 1.7) obst[i] = 1; });
+    const NG = new Int16Array(N).fill(-32768);
+    const inPlane = (x, by_) => OK.PLANES.some(([x0, x1, y0, y1]) => x >= x0 && x <= x1 && by_ >= y0 && by_ <= y1);
+    for (let iy = 0; iy < NW.h; iy++) for (let ix = 0; ix < NW.w; ix++) {
+      const i = iy * NW.w + ix, x = NW.x0 + (ix + 0.5) * NW.cell, by_ = NW.y0 + (iy + 0.5) * NW.cell;
+      if (oldIn(x, by_)) { const v = ground(x, -by_); NG[i] = v === null ? -32768 : Math.round(v * 1000); continue; }
+      if (!isNaN(terr[i])) NG[i] = terr[i] < -2.55 || obst[i] ? -32768 : Math.round(terr[i] * 1000);
+      else if (inPlane(x, by_)) NG[i] = -60;
+    }
+    W = NW; grid = NG;
+  }
+  const blockSet = (x, by_) => { const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((by_ - W.y0) / W.cell); if (ix >= 0 && iy >= 0 && ix < W.w && iy < W.h) grid[iy * W.w + ix] = -32768; };
+  const okolica = OK.buildOkolica({
+    scene, ground, gravelTex, grassMat: envMeshes.find(m => m.name === 'M_grass')?.material ?? new THREE.MeshStandardMaterial({ color: 0x3a5a2a }),
+    block: {
+      rect(x0, x1, y0, y1) { for (let x = x0; x <= x1; x += W.cell / 2) for (let y = y0; y <= y1; y += W.cell / 2) blockSet(x, y); },
+      circle(cx, cy, r) { for (let x = cx - r; x <= cx + r; x += W.cell / 2) for (let y = cy - r; y <= cy + r; y += W.cell / 2) if (Math.hypot(x - cx, y - cy) <= r) blockSet(x, y); },
+    },
+  });
   const EYE = 1.65, R = 0.18;
   // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.
   const tops = new Float32Array(W.w * W.h).fill(NaN);
@@ -329,6 +375,7 @@ async function main() {
     }
     for (let i = 0; i < N; i++) if (grid[i] === -32768 && !hiF[i] && lo[i] > -1e8) tops[i] = lo[i];
   }
+  statics.push(...okolica.statics);    // budynki i drzewa okolicy zatrzymują pociski (dopiero po liczeniu szczytów przeszkód)
   const surface = (x, z) => {        // wysokość, na której można stanąć (grunt albo szczyt niskiej przeszkody)
     const g = ground(x, z); if (g !== null) return g;
     const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
@@ -396,11 +443,11 @@ async function main() {
   }
 
   // ---- strzelanie (fikcyjne postacie)
-  const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE });
+  const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE, shootables: okolica.shootables, area: { x0: -25, x1: 60, y0: -18, y1: 60 } });
   pose(0);
   const car = createCar({ scene, ground, walk: W, fps, golf });
   const camRay = new THREE.Raycaster(), camDir = new THREE.Vector3();
-  const camBlockers = statics.filter(m => !/grass|lawn|road|terrain|gravel|sand|dirt|ground|path/i.test(m.name) && m.geometry.index.count < 300000);
+  const camBlockers = statics.filter(m => !/grass|lawn|road|terrain|gravel|sand|dirt|ground|path/i.test(m.name) && (m.geometry.index?.count ?? m.geometry.attributes.position.count) < 300000);
   let touchHand = false, touchHorn = false;
   const carInput = () => ({
     throttle: Math.max(-1, Math.min(1, (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - joy.y)),
@@ -508,7 +555,7 @@ async function main() {
     if (e.code === 'KeyZ') { if (!e.repeat && car.driving) car.toggleView(); return; }
     if (e.code === 'Space') { e.preventDefault(); if (car.driving) keys.add('Space'); else if (!e.repeat) jump(); return; }
     if (e.code === 'KeyR') fps.reload();
-    if (/^Digit[1-4]$/.test(e.code)) fps.select(+e.code[5] - 1);
+    if (/^Digit[1-6]$/.test(e.code)) fps.select(+e.code[5] - 1);
     if (e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(e.code);
   });
@@ -544,11 +591,12 @@ async function main() {
     } else walk(dt);
     if (!fine) $('tCar').style.display = nearCar || car.driving ? '' : 'none';
     fps.update(dt);
+    okolica.updateBalls(dt, car.driving ? null : new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz }, car);
     if (!seeking) $('seek').value = t;
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { pos, audio, jump, car, toggleCar, keys, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
+  window.__dbg = { pos, audio, jump, car, toggleCar, keys, okolica, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';
