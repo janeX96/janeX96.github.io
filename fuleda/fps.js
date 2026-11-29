@@ -6,13 +6,12 @@ const TAU = Math.PI * 2;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const MAG = 6;              // naboje w magazynku
 const NPC_COUNT = 4;        // ilu przechodniów naraz
 const MIN_H = -0.1;         // poniżej tej wysokości jest woda
 
 const PHRASES = ['Basia też idzie?', 'Ładnie?', 'Ale ci zajebię!', 'Dzień dobry!', 'Pan idzie?'];
 
-export function createFps({ scene, camera, ground, walk: W, statics, kick, muted }) {
+export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   // ------------------------------------------------------------------ dźwięk
   let ac = null, master = null, noiseBuf = null, DIST = null;
   function audioStart() {
@@ -43,17 +42,6 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
     pn.panningModel = 'HRTF'; pn.distanceModel = 'inverse'; pn.refDistance = ref; pn.rolloffFactor = 1.2;
     setPos(pn, p); pn.connect(master); return pn;
   }
-  function sndShot() {
-    if (!ac) return; const t = ac.currentTime;
-    const s = noise(), f = ac.createBiquadFilter(), g = ac.createGain();
-    f.type = 'lowpass'; f.frequency.setValueAtTime(6000, t); f.frequency.exponentialRampToValueAtTime(220, t + 0.7);
-    g.gain.setValueAtTime(1.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
-    s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 1.1);
-    const o = ac.createOscillator(), og = ac.createGain();
-    o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(32, t + 0.3);
-    og.gain.setValueAtTime(1.3, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
-    o.connect(og).connect(master); o.start(t); o.stop(t + 0.4);
-  }
   const sndPump = d => { if (ac) { const t = ac.currentTime + d; burst(t, 0.05, 1800, 3, 0.5); burst(t + 0.2, 0.06, 1100, 3, 0.6); } };
   const sndShell = () => { if (ac) { const t = ac.currentTime; burst(t, 0.04, 2600, 4, 0.35); burst(t + 0.06, 0.03, 1400, 4, 0.3); } };
   const sndDry = () => { if (ac) burst(ac.currentTime, 0.03, 3200, 5, 0.45); };
@@ -68,34 +56,36 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
   }
 
-  // Krzyk syntezowany: piła -> przester (chrypa) -> formanty samogłoski „a”, niski głos pół damski, pół męski.
+  // Krzyk syntezowany: piła -> lekki przester (chrypa) -> formanty samogłoski „a”.
+  // Jeden stały głos: wysokość i barwa są wspólne dla każdego krzyku (niski, zdarty kobiecy głos).
+  const VOICE = { f0: 225, formants: [[880, 6, 1], [1300, 8, 0.6], [2750, 10, 0.25], [3600, 12, 0.1]] };
   function scream(npc) {
     const t0 = ac.currentTime + 0.02;
     const env = ac.createGain(); env.gain.value = 0;
     const out = ac.createGain(); out.gain.value = 0.5; env.connect(out).connect(npc.panner);
     const osc = ac.createOscillator(); osc.type = 'sawtooth';
-    const pre = ac.createGain(); pre.gain.value = 0.7;
+    const pre = ac.createGain(); pre.gain.value = 0.45;
     const sh = ac.createWaveShaper(); sh.curve = DIST;
     osc.connect(pre).connect(sh);
-    for (const [f, q, g] of [[760, 5, 1], [1180, 7, 0.55], [2500, 9, 0.25], [3300, 10, 0.12]]) {
-      const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f * rnd(0.95, 1.05); b.Q.value = q;
+    for (const [f, q, g] of VOICE.formants) {
+      const b = ac.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q;
       const bg = ac.createGain(); bg.gain.value = g * 3; sh.connect(b).connect(bg).connect(env);
     }
     const ns = noise(), nf = ac.createBiquadFilter(), ng = ac.createGain();
-    nf.type = 'bandpass'; nf.frequency.value = 1900; nf.Q.value = 0.8; ng.gain.value = 0.22;
+    nf.type = 'bandpass'; nf.frequency.value = 1900; nf.Q.value = 0.8; ng.gain.value = 0.14;
     ns.connect(nf).connect(ng).connect(env);
-    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = rnd(5, 7); lg.gain.value = 9;
-    const jit = ac.createOscillator(), jg = ac.createGain(); jit.frequency.value = rnd(19, 27); jg.gain.value = 5;
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5.5; lg.gain.value = 6;
+    const jit = ac.createOscillator(), jg = ac.createGain(); jit.frequency.value = 23; jg.gain.value = 3;
     lfo.connect(lg).connect(osc.frequency); jit.connect(jg).connect(osc.frequency);
-    const f0 = rnd(170, 215);
+    const f0 = VOICE.f0;
     const pattern = npc.hurt ? pick([[1.6], [0.5, 1.4], [0.3, 0.3, 1.3]]) : pick([[0.32, 0.32, 1.1], [0.35, 0.3, 0.9], [0.5, 1.3], [1.4], [0.28, 0.28, 0.28, 1.0]]);
     let t = t0;
     for (const d of pattern) {
       env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(1, t + 0.04);
       env.gain.setValueAtTime(1, t + d - 0.08); env.gain.linearRampToValueAtTime(0, t + d);
       osc.frequency.setValueAtTime(f0 * 1.05, t);
-      osc.frequency.linearRampToValueAtTime(f0 * rnd(1.2, 1.38), t + Math.min(0.15, d * 0.4));
-      osc.frequency.linearRampToValueAtTime(f0 * (d > 0.6 ? 0.82 : 1.1), t + d);
+      osc.frequency.linearRampToValueAtTime(f0 * 1.22, t + Math.min(0.15, d * 0.4));
+      osc.frequency.linearRampToValueAtTime(f0 * (d > 0.6 ? 0.92 : 1.12), t + d);
       t += d + rnd(0.08, 0.16);
     }
     for (const n of [osc, ns, lfo, jit]) { n.start(t0); n.stop(t + 0.05); }
@@ -103,7 +93,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
   }
   // Kwestie: synteza mowy przeglądarki (polski głos, obniżony).
   let plVoice = null;
-  const loadVoices = () => { plVoice = (speechSynthesis.getVoices() || []).find(v => /^pl/i.test(v.lang)) || null; };
+  const loadVoices = () => {           // stały, kobiecy polski głos (ten sam przy każdej kwestii)
+    const pl = (speechSynthesis.getVoices() || []).filter(v => /^pl/i.test(v.lang));
+    plVoice = pl.find(v => /paulina|zosia|ewa|agnieszka|female|kobi|google/i.test(v.name)) || pl[0] || null;
+  };
   if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.addEventListener?.('voiceschanged', loadVoices); }
   function say(npc, text) {
     if (muted || !('speechSynthesis' in window)) return 0;
@@ -112,7 +105,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
     if (vol <= 0.03) return 0;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'pl-PL'; if (plVoice) u.voice = plVoice;
-    u.pitch = 0.3; u.rate = 1.15; u.volume = vol;
+    u.pitch = 0.75; u.rate = 1.1; u.volume = vol;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
     return 1.4 + text.length * 0.06;
   }
@@ -408,40 +401,106 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
     if (part.startsWith('leg')) { npc.legsLost++; npc.prone = true; npc.target = null; }
   }
 
-  // ------------------------------------------------------------------ strzelba
-  const gun = new THREE.Group(); camera.add(gun);
-  const GUN0 = V(0.2, -0.21, -0.34);
-  gun.position.copy(GUN0);
-  const WOOD = 0x6a3d1c, METAL = 0x2c2d31;
-  const metal = new THREE.MeshStandardMaterial({ color: METAL, roughness: 0.45, metalness: 0.6 });
-  const gp = (geo, m, sx, sy, sz, x, y, z, parent = gun) => {
-    const o = new THREE.Mesh(geo, typeof m === 'number' ? mat(m) : m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); parent.add(o); return o;
+  // ------------------------------------------------------------------ bronie
+  const WOOD = 0x6a3d1c;
+  const metal = new THREE.MeshStandardMaterial({ color: 0x2c2d31, roughness: 0.45, metalness: 0.6 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.6, metalness: 0.3 });
+  const gp = (parent, geo, m, sx, sy, sz, x, y, z, rx = 0) => {
+    const o = new THREE.Mesh(geo, typeof m === 'number' ? mat(m) : m);
+    o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.x = rx; parent.add(o); return o;
   };
-  const stock = gp(BOX, WOOD, 0.045, 0.085, 0.3, 0, -0.04, 0.17); stock.rotation.x = 0.12;
-  gp(BOX, WOOD, 0.04, 0.05, 0.08, 0, -0.005, 0.02);
-  gp(BOX, metal, 0.052, 0.068, 0.22, 0, 0, -0.1);
-  const barrel = gp(CYL, metal, 0.014, 0.62, 0.014, 0, 0.018, -0.5); barrel.rotation.x = Math.PI / 2;
-  const tube = gp(CYL, metal, 0.012, 0.46, 0.012, 0, -0.014, -0.42); tube.rotation.x = Math.PI / 2;
-  gp(SPH, 0xd8c890, 0.005, 0.005, 0.005, 0, 0.035, -0.8);
-  const pump = new THREE.Group(); gun.add(pump); pump.position.z = -0.38;
-  gp(BOX, WOOD, 0.05, 0.045, 0.17, 0, -0.018, 0, pump);
-  { const l = new THREE.PointLight(0xffe2c0, 0.5, 1.2, 2); l.position.set(0.05, 0.25, 0.1); gun.add(l); }
-  const MUZZLE = V(0, 0.018, -0.83);
-  const flashLight = new THREE.PointLight(0xffb060, 0, 14, 2); flashLight.position.copy(MUZZLE); gun.add(flashLight);
+  const rig = new THREE.Group(); camera.add(rig);
+  { const l = new THREE.PointLight(0xffe2c0, 0.5, 1.2, 2); l.position.set(0.05, 0.25, 0.1); camera.add(l); }
   const fc = document.createElement('canvas'); fc.width = fc.height = 64;
   { const c = fc.getContext('2d'), gr = c.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,250,220,1)'); gr.addColorStop(0.3, 'rgba(255,190,80,0.9)'); gr.addColorStop(1, 'rgba(255,120,0,0)');
     c.fillStyle = gr; c.fillRect(0, 0, 64, 64); }
   const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(fc), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  flash.position.copy(MUZZLE); flash.visible = false; gun.add(flash);
-  gun.traverse(o => { if (o.isMesh) o.renderOrder = 10; });
+  flash.visible = false;
+  const flashLight = new THREE.PointLight(0xffb060, 0, 14, 2);
 
-  let ammo = MAG, state = 'idle', st = 0, recoil = 0, flashT = 0, tilt = 0, bob = 0, started = false, spread = 0;
-  const lastCam = V();
+  // hip = pozycja z biodra, ads = celowanie (przyrządy na środku ekranu), punch = podbicie kamery na strzał (rad)
+  const WEAPONS = [
+    { name: 'Strzelba', mag: 6, auto: false, delay: 0.36, reload: 'shell', shellT: 0.4, punch: 0.075, yawJ: 0.012,
+      spread0: 0, spreadK: 0, kick: 0.07, fov: 52, hip: V(0.2, -0.21, -0.34), ads: V(0, -0.047, -0.27), muzzle: V(0, 0.018, -0.83),
+      snd: [6000, 220, 1.0, 1.5, 120, 1.3] },
+    { name: 'Pistolet', mag: 12, auto: false, delay: 0.15, reload: 'mag', reloadT: 1.3, punch: 0.022, yawJ: 0.006,
+      spread0: 0.004, spreadK: 0.012, kick: 0.035, fov: 52, hip: V(0.16, -0.17, -0.33), ads: V(0, -0.05, -0.3), muzzle: V(0, 0.022, -0.17),
+      snd: [7500, 600, 0.35, 1.1, 170, 0.6] },
+    { name: 'M4', mag: 30, auto: true, delay: 0.09, reload: 'mag', reloadT: 2.1, punch: 0.012, yawJ: 0.009,
+      spread0: 0.003, spreadK: 0.025, kick: 0.025, fov: 48, hip: V(0.18, -0.2, -0.3), ads: V(0, -0.064, -0.32), muzzle: V(0, 0.006, -0.62),
+      snd: [8500, 500, 0.3, 1.0, 140, 0.75] },
+  ];
+  for (const w of WEAPONS) { w.ammo = w.mag; w.g = new THREE.Group(); w.g.visible = false; rig.add(w.g); }
+  { // strzelba
+    const g = WEAPONS[0].g;
+    gp(g, BOX, WOOD, 0.045, 0.085, 0.3, 0, -0.04, 0.17, 0.12);
+    gp(g, BOX, WOOD, 0.04, 0.05, 0.08, 0, -0.005, 0.02);
+    gp(g, BOX, metal, 0.052, 0.068, 0.22, 0, 0, -0.1);
+    gp(g, CYL, metal, 0.014, 0.62, 0.014, 0, 0.018, -0.5, Math.PI / 2);
+    gp(g, CYL, metal, 0.012, 0.46, 0.012, 0, -0.014, -0.42, Math.PI / 2);
+    gp(g, SPH, 0xd8c890, 0.005, 0.005, 0.005, 0, 0.035, -0.8);
+    const pump = WEAPONS[0].moving = new THREE.Group(); g.add(pump); pump.position.z = -0.38;
+    gp(pump, BOX, WOOD, 0.05, 0.045, 0.17, 0, -0.018, 0);
+  }
+  { // pistolet
+    const g = WEAPONS[1].g;
+    const slide = WEAPONS[1].moving = new THREE.Group(); g.add(slide);
+    gp(slide, BOX, dark, 0.03, 0.034, 0.19, 0, 0.022, -0.06);
+    gp(slide, BOX, 0xd8c890, 0.006, 0.01, 0.006, 0, 0.043, -0.148);
+    gp(slide, BOX, dark, 0.024, 0.01, 0.008, 0, 0.043, 0.028);
+    gp(g, BOX, metal, 0.028, 0.022, 0.17, 0, -0.004, -0.055);
+    gp(g, BOX, dark, 0.03, 0.11, 0.048, 0, -0.065, 0.02, -0.25);
+    gp(g, BOX, metal, 0.006, 0.03, 0.04, 0, -0.03, -0.03);
+  }
+  { // M4
+    const g = WEAPONS[2].g;
+    gp(g, BOX, dark, 0.045, 0.07, 0.3, 0, 0, -0.05);
+    gp(g, BOX, dark, 0.052, 0.058, 0.22, 0, 0.002, -0.3);
+    gp(g, CYL, metal, 0.009, 0.2, 0.009, 0, 0.006, -0.51, Math.PI / 2);
+    gp(g, BOX, dark, 0.008, 0.05, 0.01, 0, 0.05, -0.39);
+    gp(g, BOX, dark, 0.024, 0.026, 0.12, 0, 0.048, 0.0);
+    gp(g, BOX, dark, 0.006, 0.014, 0.006, 0, 0.066, 0.05);
+    gp(g, BOX, metal, 0.034, 0.13, 0.062, 0, -0.1, -0.1, 0.15);
+    gp(g, BOX, dark, 0.03, 0.09, 0.04, 0, -0.07, 0.08, -0.3);
+    gp(g, BOX, dark, 0.04, 0.07, 0.22, 0, -0.015, 0.24);
+    WEAPONS[2].moving = new THREE.Group(); g.add(WEAPONS[2].moving);
+  }
+  rig.traverse(o => { if (o.isMesh) o.renderOrder = 10; });
+
+  function sndShot(w) {
+    if (!ac) return; const t = ac.currentTime, [lp0, lp1, dur, gain, tf, tg] = w.snd;
+    const s = noise(), f = ac.createBiquadFilter(), g = ac.createGain();
+    f.type = 'lowpass'; f.frequency.setValueAtTime(lp0, t); f.frequency.exponentialRampToValueAtTime(lp1, t + dur * 0.7);
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + dur + 0.05);
+    const o = ac.createOscillator(), og = ac.createGain();
+    o.frequency.setValueAtTime(tf, t); o.frequency.exponentialRampToValueAtTime(tf * 0.3, t + 0.25);
+    og.gain.setValueAtTime(tg, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(og).connect(master); o.start(t); o.stop(t + 0.32);
+  }
+  const sndMag = (d, f) => { if (ac) burst(ac.currentTime + d, 0.05, f, 3, 0.5); };
+
+  let curI = 0, cur = WEAPONS[0], state = 'switch', st = 0, cool = 0, recoil = 0, flashT = 0, tilt = 1, bob = 0;
+  let started = false, spread = 0, trigger = false, aiming = false, aimK = 0, burstN = 0, sinceShot = 9, magIn = false, speedNow = 0;
+  const punch = { x: 0, y: 0 };
+  const lastCam = V(), BASE_FOV = camera.fov;
+  function select(i) {
+    i = ((i % WEAPONS.length) + WEAPONS.length) % WEAPONS.length;
+    if (i === curI && cur.g.visible) return;
+    cur.g.visible = false;
+    curI = i; cur = WEAPONS[i]; cur.g.visible = true;
+    flash.position.copy(cur.muzzle); flashLight.position.copy(cur.muzzle); cur.g.add(flash, flashLight);
+    state = 'switch'; st = 0; cool = 0; burstN = 0;
+    sndMag(0, 2200); updateHud();
+  }
   const ray = new THREE.Raycaster(); ray.far = 150;
-  function shoot() {
+  function shoot(w) {
     camera.updateMatrixWorld();
     ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+    const moving = Math.min(1, speedNow / 3);
+    const sp = (w.spread0 + spread * w.spreadK) * (aimK > 0.5 ? 0.35 : 1) * (1 + moving);
+    if (sp > 0) ray.ray.direction.add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(sp)).normalize();
     const hit = ray.intersectObjects([...hitMeshes, ...statics], false)[0];
     if (!hit) return;
     if (hit.object.userData.hit) damage(hit.object.userData.hit, hit.point, ray.ray.direction.clone());
@@ -451,40 +510,68 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
     }
   }
   function fire() {
-    if (!started) return;
-    if (state === 'reload') state = 'idle';
-    if (state !== 'idle') return;
-    if (ammo <= 0) { sndDry(); reload(); return; }
-    ammo--; recoil = 1; flashT = 0.06; spread = 1;
-    sndShot(); kick(0.035); shoot();
-    state = 'pump'; st = 0; sndPump(0.16);
+    const w = cur;
+    if (!started || state === 'switch' || cool > 0) return false;
+    if (state === 'reload') { if (w.reload === 'shell' && w.ammo > 0) state = 'idle'; else return false; }
+    if (state !== 'idle') return false;
+    if (w.ammo <= 0) { sndDry(); cool = 0.25; reload(); return false; }
+    w.ammo--; cool = w.delay; recoil = 1; flashT = 0.05; sinceShot = 0; burstN++;
+    // odrzut kamery jak w CS: narasta przy serii, sam wraca po przerwie w strzelaniu
+    const k = (1 + Math.min(burstN - 1, 12) * 0.07) * (aimK > 0.5 ? 0.75 : 1);
+    punch.x = Math.min(0.32, punch.x + w.punch * k);
+    punch.y += rnd(-1, 1) * w.yawJ + (w.auto && burstN > 5 ? Math.sin(burstN * 0.6) * w.yawJ * 1.5 : 0);
+    sndShot(w); shoot(w);
+    spread = Math.min(1, spread + (w.auto ? 0.12 : 0.5));
+    if (w === WEAPONS[0]) { state = 'cycle'; st = 0; sndPump(0.1); }
     updateHud();
+    return true;
   }
   function reload() {
-    if (state !== 'idle' || ammo >= MAG) return;
-    state = 'reload'; st = 0; updateHud();
+    const w = cur;
+    if (state !== 'idle' || w.ammo >= w.mag) return;
+    state = 'reload'; st = 0; magIn = false;
+    if (w.reload === 'mag') sndMag(0.05, 1300);
+    updateHud();
   }
   function updateGun(dt) {
-    st += dt;
-    if (state === 'pump') {
-      const x = st < 0.15 ? 0 : st < 0.3 ? (st - 0.15) / 0.15 : st < 0.45 ? 1 - (st - 0.3) / 0.15 : 0;
-      pump.position.z = -0.38 + x * 0.09;
-      if (st > 0.55) { state = 'idle'; if (ammo === 0) reload(); }
-    } else if (state === 'reload' && st >= 0.5) {
-      st = 0; ammo++; sndShell(); updateHud();
-      if (ammo >= MAG) { state = 'idle'; updateHud(); }
-    }
-    recoil = Math.max(0, recoil - dt * 6); spread = Math.max(0, spread - dt * 3);
-    tilt = lerp(tilt, state === 'reload' ? 1 : 0, Math.min(1, dt * 10));
-    const mv = Math.min(6, camera.position.distanceTo(lastCam) / Math.max(dt, 1e-3)); lastCam.copy(camera.position);
-    bob += dt * mv * 2.2;
-    const ba = Math.min(1, mv / 3) * 0.012;
-    gun.position.set(GUN0.x + Math.sin(bob) * ba, GUN0.y - tilt * 0.06 + Math.abs(Math.cos(bob)) * ba - recoil * 0.015, GUN0.z + recoil * 0.07);
-    gun.rotation.set(recoil * 0.22 + tilt * 0.2, 0.03, tilt * 0.6);
+    const w = cur;
+    st += dt; cool = Math.max(0, cool - dt); sinceShot += dt;
+    if (trigger && w.auto) fire();
+    if (sinceShot > 0.35) burstN = 0;
+    if (state === 'cycle') {
+      const T = w.delay, x = st < T * 0.2 ? 0 : st < T * 0.5 ? (st - T * 0.2) / (T * 0.3) : st < T * 0.85 ? 1 - (st - T * 0.5) / (T * 0.35) : 0;
+      w.moving.position.z = -0.38 + x * 0.09;
+      if (st >= T) state = 'idle';
+    } else if (state === 'reload') {
+      if (w.reload === 'shell') {
+        if (st >= w.shellT) { st = 0; w.ammo++; sndShell(); if (w.ammo >= w.mag) state = 'idle'; updateHud(); }
+      } else {
+        if (!magIn && st > w.reloadT * 0.6) { magIn = true; sndMag(0, 900); }
+        if (st >= w.reloadT) { w.ammo = w.mag; state = 'idle'; sndMag(0, 1700); sndMag(0.12, 1000); updateHud(); }
+      }
+    } else if (state === 'switch' && st >= 0.35) { state = 'idle'; updateHud(); }
+    if (state === 'idle' && w.ammo === 0 && cool <= 0) reload();
+    if (w === WEAPONS[1]) w.moving.position.z = recoil * 0.03;
+
+    // powrót kamery: przy serii (strzał co < 0,12 s) odrzut narasta, potem szybko wraca
+    if (sinceShot > (w.auto ? 0.12 : 0.05)) { const d = Math.exp(-dt * 9); punch.x *= d; punch.y *= d; }
+    recoil = Math.max(0, recoil - dt * 7);
+    spread = Math.max(0, spread - dt * (sinceShot > 0.15 ? 2.5 : 0.3));
+    tilt = lerp(tilt, state === 'reload' || state === 'switch' ? 1 : 0, Math.min(1, dt * 12));
+    aimK = lerp(aimK, aiming && state !== 'reload' && state !== 'switch' ? 1 : 0, Math.min(1, dt * 12));
+    const fov = BASE_FOV + (w.fov - BASE_FOV) * aimK;
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    speedNow = Math.min(6, camera.position.distanceTo(lastCam) / Math.max(dt, 1e-3)); lastCam.copy(camera.position);
+    bob += dt * speedNow * 2.2;
+    const ba = Math.min(1, speedNow / 3) * 0.012 * (1 - aimK * 0.8);
+    const p = V().lerpVectors(w.hip, w.ads, aimK);
+    rig.position.set(p.x + Math.sin(bob) * ba, p.y - tilt * 0.08 + Math.abs(Math.cos(bob)) * ba - recoil * 0.01, p.z + recoil * w.kick);
+    rig.rotation.set(recoil * w.kick * 3 + tilt * 0.25, 0.03 * (1 - aimK), tilt * 0.6);
     flashT -= dt;
-    flash.visible = flashT > 0; flash.scale.setScalar(rnd(0.18, 0.3)); flash.material.rotation = rnd(0, TAU);
+    flash.visible = flashT > 0; flash.scale.setScalar(rnd(0.15, 0.28)); flash.material.rotation = rnd(0, TAU);
     flashLight.intensity = flashT > 0 ? 30 : 0;
-    hud.cross.style.setProperty('--gap', `${6 + spread * 14}px`);
+    hud.cross.style.setProperty('--gap', `${5 + (spread * (w.spreadK ? 16 : 6) + recoil * 6) * (1 - aimK * 0.6)}px`);
+    hud.cross.style.opacity = 1 - aimK * 0.75;
   }
 
   // ------------------------------------------------------------------ HUD
@@ -500,20 +587,26 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
   #fpsMark{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px;opacity:0;transition:opacity .25s}
   #fpsMark:before,#fpsMark:after{content:"";position:absolute;left:10px;top:0;width:2px;height:22px;background:#ff4040}
   #fpsMark:before{transform:rotate(45deg)}#fpsMark:after{transform:rotate(-45deg)}
-  #fpsAmmo{position:absolute;right:18px;bottom:64px;font-size:28px}
+  #fpsAmmo{position:absolute;right:18px;bottom:64px;font-size:28px;text-align:right}
   #fpsAmmo small{font-size:14px;opacity:.8}
+  #fpsList{position:absolute;right:18px;bottom:108px;font-size:13px;text-align:right;line-height:1.5}
+  #fpsList span{opacity:.45}#fpsList span.on{opacity:1;color:#ffd27a}
   #fpsKills{position:absolute;right:18px;top:14px}`;
   document.head.appendChild(css);
   const root = document.createElement('div'); root.id = 'fpsHud'; root.className = 'hidden';
-  root.innerHTML = '<div id="fpsCross"><i></i><i></i><i></i><i></i></div><div id="fpsMark"></div><div id="fpsAmmo"></div><div id="fpsKills">Zabici: 0</div>';
+  root.innerHTML = '<div id="fpsCross"><i></i><i></i><i></i><i></i></div><div id="fpsMark"></div><div id="fpsList"></div><div id="fpsAmmo"></div><div id="fpsKills">Zabici: 0</div>';
   document.body.appendChild(root);
-  const hud = { cross: root.querySelector('#fpsCross'), mark: root.querySelector('#fpsMark'), ammo: root.querySelector('#fpsAmmo'), kills: root.querySelector('#fpsKills') };
+  const hud = { cross: root.querySelector('#fpsCross'), mark: root.querySelector('#fpsMark'), ammo: root.querySelector('#fpsAmmo'),
+    list: root.querySelector('#fpsList'), kills: root.querySelector('#fpsKills') };
   function updateHud() {
-    hud.ammo.innerHTML = `${'▮'.repeat(ammo)}${'▯'.repeat(MAG - ammo)} ${ammo} <small>/ ∞${state === 'reload' ? ' · przeładowanie' : ''}</small>`;
+    const w = cur;
+    hud.list.innerHTML = WEAPONS.map((x, i) => `<span class="${x === w ? 'on' : ''}">${i + 1} ${x.name}</span>`).join('<br>');
+    const bar = w.mag <= 12 ? `${'▮'.repeat(w.ammo)}${'▯'.repeat(w.mag - w.ammo)} ` : '';
+    hud.ammo.innerHTML = `${bar}${w.ammo} <small>/ ${w.mag}${state === 'reload' ? ' · przeładowanie' : ''}</small>`;
   }
   let markT = 0;
   function marker() { hud.mark.style.transition = 'none'; hud.mark.style.opacity = 1; markT = 0.12; }
-  updateHud();
+  select(0);
 
   // ------------------------------------------------------------------ pętla
   let spawnT = 0, womanT = 0;
@@ -552,7 +645,12 @@ export function createFps({ scene, camera, ground, walk: W, statics, kick, muted
 
   return {
     start() { audioStart(); started = true; root.classList.remove('hidden'); updateHud(); },
-    update, fire, reload,
-    debug: { npcs, hitMeshes, spawn, damage, get ammo() { return ammo; } },
+    update, reload, select, punch,
+    press() { trigger = true; fire(); },
+    release() { trigger = false; },
+    toggleAim() { if (started) aiming = !aiming; },
+    cycle(d) { select(curI + d); },
+    sens: () => camera.fov / BASE_FOV,     // wolniejsze rozglądanie przy zbliżeniu
+    debug: { npcs, hitMeshes, spawn, damage, fire, get w() { return cur; }, get aiming() { return aimK; } },
   };
 }

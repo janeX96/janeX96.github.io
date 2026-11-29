@@ -174,7 +174,7 @@ async function main() {
     const h = ground(pos.x, pos.z);
     if (h !== null) feet += (h - feet) * Math.min(1, dt * 12);
     camera.position.set(pos.x, feet + EYE, pos.z);
-    camera.rotation.set(pitch, yaw, 0);
+    camera.rotation.set(pitch + fps.punch.x, yaw + fps.punch.y, 0);   // odrzut nie zmienia celu na stałe
   }
 
   // ---- dźwięk przestrzenny przy postaciach
@@ -196,8 +196,7 @@ async function main() {
   }
 
   // ---- strzelanie (fikcyjne postacie)
-  const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE,
-    kick: a => { pitch = Math.min(1.4, pitch + a); } });
+  const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE });
 
   // ---- sterowanie
   const canvas = renderer.domElement;
@@ -205,12 +204,22 @@ async function main() {
   const lock = () => { if (fine) canvas.requestPointerLock?.()?.catch?.(() => {}); };
   $('go').onclick = () => { $('start').classList.add('hidden'); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock(); };
   canvas.addEventListener('click', lock);
-  canvas.addEventListener('mousedown', e => { if (e.button === 0 && document.pointerLockElement === canvas) fps.fire(); });
+  canvas.addEventListener('mousedown', e => {
+    if (document.pointerLockElement !== canvas) return;
+    if (e.button === 0) fps.press();
+    if (e.button === 2) fps.toggleAim();
+  });
+  addEventListener('mouseup', e => { if (e.button === 0) fps.release(); });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
-  $('shoot').addEventListener('pointerdown', e => { e.preventDefault(); fps.fire(); });
+  addEventListener('wheel', e => { if (document.pointerLockElement === canvas) fps.cycle(Math.sign(e.deltaY)); });
+  $('shoot').addEventListener('pointerdown', e => { e.preventDefault(); fps.press(); });
+  $('shoot').addEventListener('pointerup', () => fps.release());
+  $('shoot').addEventListener('pointerleave', () => fps.release());
   $('reload').addEventListener('pointerdown', e => { e.preventDefault(); fps.reload(); });
+  $('aim').addEventListener('pointerdown', e => { e.preventDefault(); fps.toggleAim(); });
+  $('weapon').addEventListener('pointerdown', e => { e.preventDefault(); fps.cycle(1); });
   const look = (dx, dy, k) => { yaw -= dx * k; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * k)); };
-  addEventListener('mousemove', e => { if (document.pointerLockElement === canvas) look(e.movementX, e.movementY, 0.0023); });
+  addEventListener('mousemove', e => { if (document.pointerLockElement === canvas) look(e.movementX, e.movementY, 0.0023 * fps.sens()); });
   let drag = null;
   canvas.addEventListener('pointerdown', e => { if (document.pointerLockElement !== canvas) drag = [e.clientX, e.clientY]; });
   addEventListener('pointerup', () => { drag = null; holdForward = false; });
@@ -228,6 +237,7 @@ async function main() {
     if (!$('start').classList.contains('hidden')) return;
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle(); return; }
     if (e.code === 'KeyR') fps.reload();
+    if (/^Digit[1-3]$/.test(e.code)) fps.select(+e.code[5] - 1);
     if (e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(e.code);
   });
