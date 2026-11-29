@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { createFps } from './fps.js';
+
+const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 
 const $ = id => document.getElementById(id);
 const get = async (url, kind) => {
@@ -21,6 +24,7 @@ async function main() {
   scene.fog = new THREE.Fog(SKY, 70, 900);
   const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.08, 2500);
   camera.rotation.order = 'YXZ';
+  scene.add(camera);   // strzelba jest przyczepiona do kamery
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
@@ -46,6 +50,7 @@ async function main() {
   const view = (Type, [off, n]) => new Type(geo, off, n);
   const nBones = S.anim.bones;
   let base = 0;
+  const statics = [];   // tylko otoczenie zatrzymuje pociski; postacie z nagrania nie są celem
   const skeletons = S.chars.map(c => {
     const bones = Array.from({ length: c.bones }, () => { const b = new THREE.Bone(); scene.add(b); return b; });
     const sk = { bones, base, skeleton: new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), morphs: [] };
@@ -62,6 +67,7 @@ async function main() {
     if (m.char === null) {
       mesh = new THREE.Mesh(g, mats[m.mat]);
       mesh.receiveShadow = true;
+      if (!mats[m.mat].transparent) statics.push(mesh);
     } else {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(view(Uint8Array, m.si), 4));
       g.setAttribute('skinWeight', new THREE.BufferAttribute(view(Uint8Array, m.sw), 4, true));
@@ -173,6 +179,7 @@ async function main() {
 
   // ---- dźwięk przestrzenny przy postaciach
   const audio = new Audio('data/audio.mp3');
+  audio.muted = MUTE;
   audio.preload = 'auto';
   let listener = null, sound = null;
   function startAudio() {
@@ -188,12 +195,20 @@ async function main() {
     audio.play();
   }
 
+  // ---- strzelanie (fikcyjne postacie)
+  const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE,
+    kick: a => { pitch = Math.min(1.4, pitch + a); } });
+
   // ---- sterowanie
   const canvas = renderer.domElement;
   const fine = matchMedia('(pointer: fine)').matches;
   const lock = () => { if (fine) canvas.requestPointerLock?.()?.catch?.(() => {}); };
-  $('go').onclick = () => { $('start').classList.add('hidden'); $('bar').classList.remove('hidden'); startAudio(); lock(); };
+  $('go').onclick = () => { $('start').classList.add('hidden'); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock(); };
   canvas.addEventListener('click', lock);
+  canvas.addEventListener('mousedown', e => { if (e.button === 0 && document.pointerLockElement === canvas) fps.fire(); });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  $('shoot').addEventListener('pointerdown', e => { e.preventDefault(); fps.fire(); });
+  $('reload').addEventListener('pointerdown', e => { e.preventDefault(); fps.reload(); });
   const look = (dx, dy, k) => { yaw -= dx * k; pitch = Math.max(-1.4, Math.min(1.4, pitch - dy * k)); };
   addEventListener('mousemove', e => { if (document.pointerLockElement === canvas) look(e.movementX, e.movementY, 0.0023); });
   let drag = null;
@@ -212,6 +227,7 @@ async function main() {
   addEventListener('keydown', e => {
     if (!$('start').classList.contains('hidden')) return;
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle(); return; }
+    if (e.code === 'KeyR') fps.reload();
     if (e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(e.code);
   });
@@ -231,11 +247,12 @@ async function main() {
     pose(t);
     if (sound) sound.position.copy(group);
     walk(dt);
+    fps.update(dt);
     if (!seeking) $('seek').value = t;
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { pos, audio, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = ground(x, z) ?? 0; yaw = y; pitch = p; }, ground, renderer, group };
+  window.__dbg = { pos, audio, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = ground(x, z) ?? 0; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';
