@@ -56,15 +56,15 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     } else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
   }
 
-  // Krzyk syntezowany: piła -> lekki przester (chrypa) -> formanty samogłoski „a”.
+  // Basia. Krzyk syntezowany: piła -> lekki przester (chrypa) -> formanty samogłoski „a”.
   // Jeden stały głos: wysokość i barwa są wspólne dla każdego krzyku (niski, zdarty kobiecy głos).
-  const VOICE = { f0: 225, formants: [[880, 6, 1], [1300, 8, 0.6], [2750, 10, 0.25], [3600, 12, 0.1]] };
+  const VOICE = { f0: 330, formants: [[1000, 6, 1], [1500, 8, 0.7], [2950, 10, 0.3], [4100, 12, 0.12]] };
   function scream(npc) {
     const t0 = ac.currentTime + 0.02;
     const env = ac.createGain(); env.gain.value = 0;
-    const out = ac.createGain(); out.gain.value = 0.5; env.connect(out).connect(npc.panner);
+    const out = ac.createGain(); out.gain.value = 0.22; env.connect(out).connect(npc.panner);
     const osc = ac.createOscillator(); osc.type = 'sawtooth';
-    const pre = ac.createGain(); pre.gain.value = 0.45;
+    const pre = ac.createGain(); pre.gain.value = 0.28;
     const sh = ac.createWaveShaper(); sh.curve = DIST;
     osc.connect(pre).connect(sh);
     for (const [f, q, g] of VOICE.formants) {
@@ -72,9 +72,9 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
       const bg = ac.createGain(); bg.gain.value = g * 3; sh.connect(b).connect(bg).connect(env);
     }
     const ns = noise(), nf = ac.createBiquadFilter(), ng = ac.createGain();
-    nf.type = 'bandpass'; nf.frequency.value = 1900; nf.Q.value = 0.8; ng.gain.value = 0.14;
+    nf.type = 'bandpass'; nf.frequency.value = 1900; nf.Q.value = 0.8; ng.gain.value = 0.07;
     ns.connect(nf).connect(ng).connect(env);
-    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5.5; lg.gain.value = 6;
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 6; lg.gain.value = 10;
     const jit = ac.createOscillator(), jg = ac.createGain(); jit.frequency.value = 23; jg.gain.value = 3;
     lfo.connect(lg).connect(osc.frequency); jit.connect(jg).connect(osc.frequency);
     const f0 = VOICE.f0;
@@ -84,7 +84,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
       env.gain.setValueAtTime(0, t); env.gain.linearRampToValueAtTime(1, t + 0.04);
       env.gain.setValueAtTime(1, t + d - 0.08); env.gain.linearRampToValueAtTime(0, t + d);
       osc.frequency.setValueAtTime(f0 * 1.05, t);
-      osc.frequency.linearRampToValueAtTime(f0 * 1.22, t + Math.min(0.15, d * 0.4));
+      osc.frequency.linearRampToValueAtTime(f0 * 1.3, t + Math.min(0.15, d * 0.4));
       osc.frequency.linearRampToValueAtTime(f0 * (d > 0.6 ? 0.92 : 1.12), t + d);
       t += d + rnd(0.08, 0.16);
     }
@@ -101,11 +101,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   function say(npc, text) {
     if (muted || !('speechSynthesis' in window)) return 0;
     const d = camera.position.distanceTo(npc.root.position);
-    const vol = Math.min(1, 1.3 - d / 30);
+    const vol = Math.min(0.5, 0.65 - d / 50);
     if (vol <= 0.03) return 0;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'pl-PL'; if (plVoice) u.voice = plVoice;
-    u.pitch = 0.75; u.rate = 1.1; u.volume = vol;
+    u.pitch = 1.1; u.rate = 1.1; u.volume = vol;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
     return 1.4 + text.length * 0.06;
   }
@@ -122,7 +122,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
 
   // Niska, gruba, czarne spodnie, biała koszulka z krótkim rękawem, czarne włosy, pulchna głowa, wyłupiaste oczy.
   const WOMAN = { leg: 0.64, th: 0.56, w: 0.5, d: 0.36, belly: true, hr: 0.135, hw: 1.16, eye: 0.034, bulge: 1.0,
-    aw: 0.105, arm: 0.5, sleeve: 0.13, lw: 0.17, skin: 0xe2b396, shirt: 0xf2f2ee, pants: 0x161616, shoe: 0x2a2a2a,
+    aw: 0.115, arm: 0.5, sleeve: 0.13, lw: 0.19, skin: 0xe2b396, shirt: 0xf2f2ee, pants: 0x161616, shoe: 0x2a2a2a,
     hairC: 0x0b0b0b, hairLong: true, sleeveLong: false };
   const SKIN = [0xe8bfa3, 0xdcae8f, 0xc99474, 0xb07a58, 0xf1cdb3];
   const SHIRT = [0x5a6b3a, 0x7a2e2e, 0x2e4a7a, 0x6b5a3a, 0x8a8a80, 0x3d3d45, 0x9a6a2a, 0x4f2f5a, 0xb8b0a0];
@@ -131,45 +131,79 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   function randomSpec() {
     const k = rnd(0.92, 1.1);
     return { leg: 0.86 * k, th: 0.6 * k, w: rnd(0.36, 0.46), d: rnd(0.22, 0.3), belly: Math.random() < 0.3,
-      hr: rnd(0.11, 0.125), hw: rnd(0.95, 1.08), eye: 0.022, bulge: 0.85, aw: 0.095, arm: 0.6 * k,
-      sleeve: 0.15, sleeveLong: Math.random() < 0.6, lw: 0.14, skin: pick(SKIN), shirt: pick(SHIRT),
+      hr: rnd(0.11, 0.125), hw: rnd(0.95, 1.08), eye: 0.022, bulge: 0.85, aw: 0.1, arm: 0.6 * k,
+      sleeve: 0.15, sleeveLong: Math.random() < 0.6, lw: 0.15, skin: pick(SKIN), shirt: pick(SHIRT),
       pants: pick(PANTS), shoe: 0x1f1a16, hairC: pick(HAIRC), hairLong: Math.random() < 0.25, walk: rnd(1.0, 1.5) };
   }
 
   const hitMeshes = [];
+  // Gładkie bryły: kapsuły i spłaszczone kule zamiast pudełek; łokcie i kolana zginają się przy chodzie.
+  const capCache = new Map();
+  const capsule = (r, L) => {
+    const k = `${r.toFixed(3)}_${L.toFixed(3)}`;
+    if (!capCache.has(k)) capCache.set(k, new THREE.CapsuleGeometry(r, Math.max(0.001, L - 2 * r), 6, 14));
+    return capCache.get(k);
+  };
+  // odcinek kończyny wiszący w dół od punktu zaczepienia
+  const seg = (parent, color, r, L, y0 = 0, sx = 1, sz = 1) => {
+    const m = new THREE.Mesh(capsule(r, L), mat(color)); m.position.y = y0 - L / 2; m.scale.set(sx, 1, sz);
+    m.castShadow = true; parent.add(m); return m;
+  };
   function build(s, npc) {
     const root = new THREE.Group(), body = new THREE.Group();
     root.add(body); body.position.y = s.leg;
     const torso = new THREE.Group(); body.add(torso);
-    piece(BOX, s.shirt, s.w, s.th - 0.16, s.d, 0, 0.16 + (s.th - 0.16) / 2, 0, torso);
-    piece(BOX, s.pants, s.w * 0.98, 0.2, s.d * 0.98, 0, 0.08, 0, torso);
-    if (s.belly) piece(SPH, s.shirt, s.w * 0.44, s.th * 0.3, s.d * 0.42, 0, s.th * 0.36, s.d * 0.2, torso);
+    // tułów: kapsuła spłaszczona w przód-tył, biodra w kolorze spodni
+    const tr = s.d / 2, tl = s.th + 0.02;
+    const chest = new THREE.Mesh(capsule(tr, tl), mat(s.shirt)); chest.scale.set(s.w / s.d, 1, 1);
+    chest.position.y = tl / 2 + 0.02; chest.castShadow = true; torso.add(chest);
+    piece(SPH, s.pants, s.w * 0.52, 0.14, s.d * 0.54, 0, 0.07, 0, torso);
+    if (s.belly) piece(SPH, s.shirt, s.w * 0.42, s.th * 0.3, s.d * 0.5, 0, s.th * 0.34, s.d * 0.18, torso);
+    if (s.chest) piece(SPH, s.shirt, s.w * 0.4, s.th * 0.17, s.d * 0.42, 0, s.th * 0.66, s.d * 0.16, torso);
+
     const head = new THREE.Group(); head.position.y = s.th; body.add(head);
-    piece(CYL, s.skin, 0.06, 0.1, 0.06, 0, 0.04, 0, head);
-    const r = s.hr, hy = 0.07 + r;
-    piece(SPH, s.skin, r * s.hw, r * 1.05, r, 0, hy, 0, head);
-    const hair = piece(HAIR, s.hairC, r * s.hw * 1.07, r * 1.12, r * 1.08, 0, hy + 0.005, -0.012, head);
+    piece(CYL, s.skin, 0.055, 0.12, 0.055, 0, 0.05, 0, head);
+    const r = s.hr, hy = 0.08 + r;
+    piece(SPH, s.skin, r * s.hw, r * 1.1, r * 1.02, 0, hy, 0, head);
+    piece(SPH, s.skin, r * 0.62 * s.hw, r * 0.45, r * 0.7, 0, hy - r * 0.62, r * 0.18, head);     // żuchwa
+    const hair = piece(HAIR, s.hairC, r * s.hw * 1.07, r * 1.14, r * 1.09, 0, hy + 0.005, -0.012, head);
     hair.rotation.x = -0.35;
-    if (s.hairLong) piece(BOX, s.hairC, r * s.hw * 1.9, r * 1.25, r * 0.55, 0, hy - r * 0.35, -r * 0.68, head);
+    if (s.hairLong) piece(SPH, s.hairC, r * s.hw * 1.0, r * 1.15, r * 0.55, 0, hy - r * 0.35, -r * 0.55, head);
     for (const sx of [-1, 1]) {
+      piece(SPH, s.skin, r * 0.16, r * 0.28, r * 0.12, sx * r * s.hw * 0.98, hy, 0, head);            // uszy
       const ez = r * 0.8 + s.eye * 0.3 * s.bulge;
-      piece(SPH, 0xf4f4ee, s.eye, s.eye, s.eye, sx * r * 0.37, hy + r * 0.12, ez, head);
-      piece(SPH, 0x0d0d0d, s.eye * 0.45, s.eye * 0.45, s.eye * 0.4, sx * r * 0.37, hy + r * 0.12, ez + s.eye * 0.75, head);
+      piece(SPH, 0xf4f4ee, s.eye, s.eye, s.eye * 0.8, sx * r * 0.37, hy + r * 0.12, ez, head);
+      piece(SPH, 0x0d0d0d, s.eye * 0.45, s.eye * 0.45, s.eye * 0.4, sx * r * 0.37, hy + r * 0.12, ez + s.eye * 0.7, head);
+      const brow = piece(BOX, s.hairC, r * 0.38, r * 0.07, r * 0.08, sx * r * 0.37, hy + r * 0.36, r * 0.92, head);
+      brow.rotation.z = -sx * 0.12;
     }
-    piece(BOX, s.skin, r * 0.22, r * 0.3, r * 0.3, 0, hy - r * 0.1, r * 0.97, head);
-    piece(BOX, 0x3a1010, r * 0.6, r * 0.12, 0.02, 0, hy - r * 0.5, r * 0.86, head);
+    piece(SPH, s.skin, r * 0.13, r * 0.22, r * 0.2, 0, hy - r * 0.08, r * 1.0, head);             // nos
+    piece(SPH, 0x6a2a2a, r * 0.3, r * 0.06, r * 0.08, 0, hy - r * 0.45, r * 0.9, head);            // usta
+
     const arms = [], legs = [];
+    const ua = s.arm * 0.46, fa = s.arm * 0.42, ar = s.aw / 2;
     for (const sx of [-1, 1]) {
-      const a = new THREE.Group(); a.position.set(sx * (s.w / 2 + s.aw / 2 + 0.005), s.th - 0.05, 0); body.add(a);
+      const a = new THREE.Group(); a.position.set(sx * (s.w / 2 + ar * 0.6), s.th - 0.04, 0); body.add(a);
       a.userData.side = sx;
-      piece(BOX, s.shirt, s.aw + 0.02, s.sleeve, s.aw + 0.02, 0, -s.sleeve / 2 + 0.02, 0, a);
-      const rest = s.arm - s.sleeve;
-      piece(BOX, s.sleeveLong ? s.shirt : s.skin, s.aw, rest, s.aw, 0, -s.sleeve - rest / 2, 0, a);
-      piece(BOX, s.skin, s.aw * 0.9, 0.09, s.aw, 0, -s.arm - 0.04, 0, a);
+      piece(SPH, s.shirt, ar * 1.35, ar * 1.25, ar * 1.3, 0, 0, 0, a);                                // bark
+      if (s.sleeveLong) seg(a, s.shirt, ar * 1.08, ua + 0.02, 0.02);
+      else { seg(a, s.shirt, ar * 1.2, s.sleeve + 0.03, 0.02); seg(a, s.skin, ar * 0.95, ua, 0); }
+      const el = new THREE.Group(); el.position.y = -ua + ar * 0.4; a.add(el); a.userData.elbow = el;
+      seg(el, s.sleeveLong ? s.shirt : s.skin, ar * (s.sleeveLong ? 1.0 : 0.85), fa, 0);
+      const hand = new THREE.Group(); hand.position.y = -fa + 0.01; el.add(hand);
+      piece(SPH, s.skin, ar * 0.95, 0.055, ar * 0.55, 0, -0.04, 0, hand);                             // dłoń
+      const th = new THREE.Mesh(capsule(0.012, 0.05), mat(s.skin)); th.position.set(-sx * ar * 0.4, -0.025, ar * 0.5);
+      th.rotation.x = 0.5; hand.add(th);                                                                // kciuk
       arms.push(a);
-      const l = new THREE.Group(); l.position.set(sx * s.w * 0.25, 0.02, 0); body.add(l);
-      piece(BOX, s.pants, s.lw, s.leg - 0.06, s.lw * 1.1, 0, -(s.leg - 0.06) / 2, 0, l);
-      piece(BOX, s.shoe, s.lw * 1.05, 0.08, s.lw * 1.7, 0, -s.leg + 0.06, 0.04, l);
+
+      const lr = s.lw / 2, thl = s.leg * 0.5, shl = s.leg * 0.5 - 0.07;
+      const l = new THREE.Group(); l.position.set(sx * s.w * 0.24, 0.02, 0); body.add(l);
+      seg(l, s.pants, lr * 1.12, thl + 0.03, 0.02);
+      const kn = new THREE.Group(); kn.position.y = -thl + lr * 0.3; l.add(kn); l.userData.knee = kn;
+      seg(kn, s.pants, lr, shl + 0.02, 0.01, 1, 1.05);
+      const foot = new THREE.Group(); foot.position.y = -shl - 0.02; kn.add(foot);
+      piece(SPH, s.shoe, lr * 1.05, 0.055, 0.13, 0, -0.02, 0.05, foot);                                 // but
+      piece(BOX, 0x141210, lr * 1.9, 0.018, 0.25, 0, -0.065, 0.05, foot);                              // podeszwa
       legs.push(l);
     }
     const parts = { head, torso, armL: arms[0], armR: arms[1], legL: legs[0], legR: legs[1] };
@@ -247,9 +281,18 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   }
 
   const lerp = (a, b, k) => a + (b - a) * k;
+  function bend(npc, knee, elbow, ph, k) {
+    npc.legs.forEach((l, i) => { if (l.userData.off) return; const kn = l.userData.knee; kn.rotation.x = lerp(kn.rotation.x, typeof knee === 'number' ? knee : knee(i), k); });
+    npc.arms.forEach((a, i) => { if (a.userData.off) return; const el = a.userData.elbow; el.rotation.x = lerp(el.rotation.x, typeof elbow === 'number' ? elbow : elbow(i), k); });
+  }
   function animate(npc, dt) {
     const { body, arms, legs, s } = npc, k = Math.min(1, dt * 7), woman = npc.kind === 'woman';
     const ph = npc.dist / (s.leg * 1.4) * Math.PI;
+    const run = npc.alive && !npc.prone && (woman || npc.panic > 0);
+    if (!npc.alive) bend(npc, 0.15, -0.25, ph, k);
+    else if (npc.prone) bend(npc, i => 0.2 + Math.max(0, Math.sin(ph + i * Math.PI)) * 0.5, -0.7, ph, 1);
+    else bend(npc, i => 0.1 + Math.max(0, Math.sin(ph + i * Math.PI + 1.3)) * (run ? 1.3 : 0.75),
+      i => woman ? -0.6 + Math.sin(ph + i) * 0.3 : -(run ? 1.3 : 0.25) - Math.max(0, -Math.sin(ph + i * Math.PI)) * 0.3, ph, 1);
     if (!npc.alive) {
       body.rotation.x = lerp(body.rotation.x, npc.deadRot, Math.min(1, dt * 5));
       body.position.y = lerp(body.position.y, s.d / 2 + 0.02, Math.min(1, dt * 5));
@@ -264,7 +307,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
       legs.forEach((l, i) => { l.rotation.x = Math.sin(ph + i * Math.PI) * 0.25; });
       return;
     }
-    const run = woman || npc.panic > 0, amp = run ? 0.95 : 0.5;
+    const amp = run ? 0.95 : 0.5;
     body.rotation.x = lerp(body.rotation.x, run ? 0.22 : 0.04, k);
     body.position.y = s.leg + Math.abs(Math.sin(ph)) * (run ? 0.05 : 0.02);
     legs.forEach((l, i) => { l.rotation.x = Math.sin(ph + i * Math.PI) * amp; });
@@ -422,14 +465,17 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   // hip = pozycja z biodra, ads = celowanie (przyrządy na środku ekranu), punch = podbicie kamery na strzał (rad)
   const WEAPONS = [
     { name: 'Strzelba', mag: 6, auto: false, delay: 0.36, reload: 'shell', shellT: 0.4, punch: 0.075, yawJ: 0.012,
-      spread0: 0, spreadK: 0, kick: 0.07, fov: 52, hip: V(0.2, -0.21, -0.34), ads: V(0, -0.047, -0.27), muzzle: V(0, 0.018, -0.83),
+      spread0: 0, spreadK: 0, kick: 0.07, fov: 52, hip: V(0.2, -0.21, -0.34), ads: V(0, -0.040, -0.27), muzzle: V(0, 0.018, -0.83),
       snd: [6000, 220, 1.0, 1.5, 120, 1.3] },
     { name: 'Pistolet', mag: 12, auto: false, delay: 0.15, reload: 'mag', reloadT: 1.3, punch: 0.022, yawJ: 0.006,
-      spread0: 0.004, spreadK: 0.012, kick: 0.035, fov: 52, hip: V(0.16, -0.17, -0.33), ads: V(0, -0.05, -0.3), muzzle: V(0, 0.022, -0.17),
+      spread0: 0.004, spreadK: 0.012, kick: 0.035, fov: 52, hip: V(0.16, -0.17, -0.33), ads: V(0, -0.048, -0.3), muzzle: V(0, 0.022, -0.17),
       snd: [7500, 600, 0.35, 1.1, 170, 0.6] },
     { name: 'M4', mag: 30, auto: true, delay: 0.09, reload: 'mag', reloadT: 2.1, punch: 0.012, yawJ: 0.009,
-      spread0: 0.003, spreadK: 0.025, kick: 0.025, fov: 48, hip: V(0.18, -0.2, -0.3), ads: V(0, -0.064, -0.32), muzzle: V(0, 0.006, -0.62),
+      spread0: 0.003, spreadK: 0.025, kick: 0.025, fov: 48, hip: V(0.18, -0.2, -0.3), ads: V(0, -0.075, -0.32), muzzle: V(0, 0.006, -0.62),
       snd: [8500, 500, 0.3, 1.0, 140, 0.75] },
+    { name: 'Snajperka', mag: 5, auto: false, delay: 1.1, cycle: true, reload: 'mag', reloadT: 2.6, punch: 0.06, yawJ: 0.01,
+      spread0: 0, spreadK: 0, hipSpread: 0.035, kick: 0.06, fov: 12, scope: true, hip: V(0.19, -0.2, -0.32), ads: V(0, -0.09, -0.2),
+      muzzle: V(0, 0.01, -0.95), snd: [5000, 180, 1.4, 1.7, 90, 1.5] },
   ];
   for (const w of WEAPONS) { w.ammo = w.mag; w.g = new THREE.Group(); w.g.visible = false; rig.add(w.g); }
   { // strzelba
@@ -448,7 +494,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     const slide = WEAPONS[1].moving = new THREE.Group(); g.add(slide);
     gp(slide, BOX, dark, 0.03, 0.034, 0.19, 0, 0.022, -0.06);
     gp(slide, BOX, 0xd8c890, 0.006, 0.01, 0.006, 0, 0.043, -0.148);
-    gp(slide, BOX, dark, 0.024, 0.01, 0.008, 0, 0.043, 0.028);
+    for (const x of [-0.009, 0.009]) gp(slide, BOX, dark, 0.008, 0.012, 0.008, x, 0.042, 0.028);
     gp(g, BOX, metal, 0.028, 0.022, 0.17, 0, -0.004, -0.055);
     gp(g, BOX, dark, 0.03, 0.11, 0.048, 0, -0.065, 0.02, -0.25);
     gp(g, BOX, metal, 0.006, 0.03, 0.04, 0, -0.03, -0.03);
@@ -459,12 +505,28 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     gp(g, BOX, dark, 0.052, 0.058, 0.22, 0, 0.002, -0.3);
     gp(g, CYL, metal, 0.009, 0.2, 0.009, 0, 0.006, -0.51, Math.PI / 2);
     gp(g, BOX, dark, 0.008, 0.05, 0.01, 0, 0.05, -0.39);
-    gp(g, BOX, dark, 0.024, 0.026, 0.12, 0, 0.048, 0.0);
-    gp(g, BOX, dark, 0.006, 0.014, 0.006, 0, 0.066, 0.05);
+    gp(g, BOX, dark, 0.024, 0.022, 0.12, 0, 0.044, 0.0);
+    for (const x of [-0.008, 0.008]) gp(g, BOX, dark, 0.006, 0.02, 0.006, x, 0.065, 0.05);
     gp(g, BOX, metal, 0.034, 0.13, 0.062, 0, -0.1, -0.1, 0.15);
     gp(g, BOX, dark, 0.03, 0.09, 0.04, 0, -0.07, 0.08, -0.3);
     gp(g, BOX, dark, 0.04, 0.07, 0.22, 0, -0.015, 0.24);
     WEAPONS[2].moving = new THREE.Group(); g.add(WEAPONS[2].moving);
+  }
+  { // snajperka: kolba i łoże oliwkowe, długa lufa, luneta
+    const g = WEAPONS[3].g, OLIVE = 0x3e4430;
+    gp(g, BOX, OLIVE, 0.05, 0.075, 0.34, 0, -0.03, 0.2, 0.08);
+    gp(g, BOX, OLIVE, 0.052, 0.06, 0.42, 0, -0.012, -0.18);
+    gp(g, BOX, dark, 0.046, 0.05, 0.2, 0, 0.012, -0.02);
+    gp(g, CYL, metal, 0.011, 0.6, 0.011, 0, 0.01, -0.62, Math.PI / 2);
+    gp(g, CYL, dark, 0.016, 0.06, 0.016, 0, 0.01, -0.93, Math.PI / 2);
+    gp(g, CYL, dark, 0.02, 0.26, 0.02, 0, 0.075, -0.06, Math.PI / 2);
+    gp(g, CYL, dark, 0.026, 0.06, 0.026, 0, 0.075, -0.2, Math.PI / 2);
+    gp(g, CYL, dark, 0.024, 0.05, 0.024, 0, 0.075, 0.08, Math.PI / 2);
+    for (const z of [-0.12, 0.0]) gp(g, BOX, metal, 0.012, 0.03, 0.015, 0, 0.045, z);
+    gp(g, BOX, dark, 0.034, 0.08, 0.05, 0, -0.08, -0.05);
+    const bolt = WEAPONS[3].moving = new THREE.Group(); bolt.position.set(0.028, 0.02, 0.04); g.add(bolt);
+    gp(bolt, BOX, metal, 0.05, 0.012, 0.012, 0.025, 0, 0);
+    gp(bolt, SPH, metal, 0.012, 0.012, 0.012, 0.05, 0, 0);
   }
   rig.traverse(o => { if (o.isMesh) o.renderOrder = 10; });
 
@@ -499,7 +561,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     camera.updateMatrixWorld();
     ray.setFromCamera(new THREE.Vector2(0, 0), camera);
     const moving = Math.min(1, speedNow / 3);
-    const sp = (w.spread0 + spread * w.spreadK) * (aimK > 0.5 ? 0.35 : 1) * (1 + moving);
+    const sp = (w.spread0 + spread * w.spreadK) * (aimK > 0.5 ? 0.35 : 1) * (1 + moving) + (aimK < 0.9 ? w.hipSpread || 0 : 0);
     if (sp > 0) ray.ray.direction.add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(sp)).normalize();
     const hit = ray.intersectObjects([...hitMeshes, ...statics], false)[0];
     if (!hit) return;
@@ -523,6 +585,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     sndShot(w); shoot(w);
     spread = Math.min(1, spread + (w.auto ? 0.12 : 0.5));
     if (w === WEAPONS[0]) { state = 'cycle'; st = 0; sndPump(0.1); }
+    if (w.cycle) { state = 'cycle'; st = 0; sndMag(0.35, 1500); sndMag(0.6, 1100); }
     updateHud();
     return true;
   }
@@ -540,7 +603,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     if (sinceShot > 0.35) burstN = 0;
     if (state === 'cycle') {
       const T = w.delay, x = st < T * 0.2 ? 0 : st < T * 0.5 ? (st - T * 0.2) / (T * 0.3) : st < T * 0.85 ? 1 - (st - T * 0.5) / (T * 0.35) : 0;
-      w.moving.position.z = -0.38 + x * 0.09;
+      if (w === WEAPONS[0]) w.moving.position.z = -0.38 + x * 0.09;
+      else { w.moving.rotation.z = x * 1.2; w.moving.position.z = 0.04 + x * 0.06; }
       if (st >= T) state = 'idle';
     } else if (state === 'reload') {
       if (w.reload === 'shell') {
@@ -571,7 +635,9 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     flash.visible = flashT > 0; flash.scale.setScalar(rnd(0.15, 0.28)); flash.material.rotation = rnd(0, TAU);
     flashLight.intensity = flashT > 0 ? 30 : 0;
     hud.cross.style.setProperty('--gap', `${5 + (spread * (w.spreadK ? 16 : 6) + recoil * 6) * (1 - aimK * 0.6)}px`);
-    hud.cross.style.opacity = 1 - aimK * 0.75;
+    hud.cross.style.opacity = aimK > 0.05 ? 0 : 1;             // przy celowaniu tylko przyrządy / luneta
+    const sc = w.scope ? Math.max(0, (aimK - 0.7) / 0.3) : 0;
+    hud.scope.style.opacity = sc; rig.visible = sc < 0.5;
   }
 
   // ------------------------------------------------------------------ HUD
@@ -591,13 +657,18 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   #fpsAmmo small{font-size:14px;opacity:.8}
   #fpsList{position:absolute;right:18px;bottom:108px;font-size:13px;text-align:right;line-height:1.5}
   #fpsList span{opacity:.45}#fpsList span.on{opacity:1;color:#ffd27a}
-  #fpsKills{position:absolute;right:18px;top:14px}`;
+  #fpsKills{position:absolute;right:18px;top:14px}
+  #fpsScope{position:absolute;inset:0;opacity:0;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 44vmin,#000 44.4vmin)}
+  #fpsScope:before,#fpsScope:after{content:"";position:absolute;background:#000}
+  #fpsScope:before{left:0;right:0;top:50%;height:2px;margin-top:-1px}
+  #fpsScope:after{top:0;bottom:0;left:50%;width:2px;margin-left:-1px}
+  #fpsScope i{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#c00}`;
   document.head.appendChild(css);
   const root = document.createElement('div'); root.id = 'fpsHud'; root.className = 'hidden';
-  root.innerHTML = '<div id="fpsCross"><i></i><i></i><i></i><i></i></div><div id="fpsMark"></div><div id="fpsList"></div><div id="fpsAmmo"></div><div id="fpsKills">Zabici: 0</div>';
+  root.innerHTML = '<div id="fpsScope"><i></i></div><div id="fpsCross"><i></i><i></i><i></i><i></i></div><div id="fpsMark"></div><div id="fpsList"></div><div id="fpsAmmo"></div><div id="fpsKills">Zabici: 0</div>';
   document.body.appendChild(root);
   const hud = { cross: root.querySelector('#fpsCross'), mark: root.querySelector('#fpsMark'), ammo: root.querySelector('#fpsAmmo'),
-    list: root.querySelector('#fpsList'), kills: root.querySelector('#fpsKills') };
+    list: root.querySelector('#fpsList'), kills: root.querySelector('#fpsKills'), scope: root.querySelector('#fpsScope') };
   function updateHud() {
     const w = cur;
     hud.list.innerHTML = WEAPONS.map((x, i) => `<span class="${x === w ? 'on' : ''}">${i + 1} ${x.name}</span>`).join('<br>');

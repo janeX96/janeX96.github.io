@@ -70,12 +70,20 @@ async function main() {
       if (!mats[m.mat].transparent) statics.push(mesh);
     } else {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(view(Uint8Array, m.si), 4));
-      g.setAttribute('skinWeight', new THREE.BufferAttribute(view(Uint8Array, m.sw), 4, true));
+      // Wagi zapisane jako bajty sumują się czasem do 254 lub 256 zamiast 255. Kości są w układzie świata
+      // (ok. 11 m od środka), więc 1/255 błędu przesuwało wierzchołek o ~4 cm: stąd „kolce” na szyi.
+      const sw = view(Uint8Array, m.sw).slice();
+      for (let i = 0; i < sw.length; i += 4) {
+        const d = 255 - (sw[i] + sw[i + 1] + sw[i + 2] + sw[i + 3]);
+        if (d) { let k = i; for (let j = i + 1; j < i + 4; j++) if (sw[j] > sw[k]) k = j; sw[k] += d; }
+      }
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4, true));
       if (m.m) { g.morphAttributes.position = [new THREE.BufferAttribute(view(Float32Array, m.m), 3)]; g.morphTargetsRelative = true; }
       mesh = new THREE.SkinnedMesh(g, mats[m.mat]);
       mesh.bind(skeletons[m.char].skeleton, new THREE.Matrix4());
       mesh.frustumCulled = false; mesh.castShadow = true;
       if (m.m) skeletons[m.char].morphs.push(mesh);
+      mesh.name = S.materials[m.mat].name;
     }
     scene.add(mesh);
   }
@@ -237,7 +245,7 @@ async function main() {
     if (!$('start').classList.contains('hidden')) return;
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle(); return; }
     if (e.code === 'KeyR') fps.reload();
-    if (/^Digit[1-3]$/.test(e.code)) fps.select(+e.code[5] - 1);
+    if (/^Digit[1-4]$/.test(e.code)) fps.select(+e.code[5] - 1);
     if (e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(e.code);
   });
