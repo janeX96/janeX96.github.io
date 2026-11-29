@@ -303,7 +303,7 @@ async function main() {
   {
     const NW = { x0: OK.BOUNDS.x0, y0: OK.BOUNDS.y0, cell: 0.25 };
     NW.w = Math.round((OK.BOUNDS.x1 - NW.x0) / NW.cell); NW.h = Math.round((OK.BOUNDS.y1 - NW.y0) / NW.cell);
-    const N = NW.w * NW.h, terr = new Float32Array(N).fill(NaN), obst = new Uint8Array(N);
+    const N = NW.w * NW.h, terr = new Float32Array(N).fill(NaN), obst = new Uint8Array(N), solid = new Uint8Array(N);
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     const sample = (mesh, step, fn) => {
       const P = mesh.geometry.attributes.position.array, I = mesh.geometry.index.array;
@@ -325,16 +325,21 @@ async function main() {
       if (n >= 2) terr[i] = s / n;
     }
     for (const m of envMeshes) if (!/^M_(grass|gravel|water|farforest|moon|moonpath)$/.test(m.name) && !m.material.transparent)
-      sample(m, 0.3, (i, y) => { const h = y - terr[i]; if (h > 0.45 && h < 1.7) obst[i] = 1; });
-    const NG = new Int16Array(N).fill(-32768);
+      sample(m, 0.3, (i, y) => { const h = y - terr[i]; if (h > 0.45 && h < 1.7) obst[i] = 1; if (h > 0.25 && h < 2.2) solid[i] = 1; });
+    const NG = new Int16Array(N).fill(-32768); let phantom = 0;
     const inPlane = (x, by_) => OK.PLANES.some(([x0, x1, y0, y1]) => x >= x0 && x <= x1 && by_ >= y0 && by_ <= y1);
     for (let iy = 0; iy < NW.h; iy++) for (let ix = 0; ix < NW.w; ix++) {
       const i = iy * NW.w + ix, x = NW.x0 + (ix + 0.5) * NW.cell, by_ = NW.y0 + (iy + 0.5) * NW.cell;
-      if (oldIn(x, by_)) { const v = ground(x, -by_); NG[i] = v === null ? -32768 : Math.round(v * 1000); continue; }
+      if (oldIn(x, by_)) {
+        const v = ground(x, -by_);
+        // zablokowane w starej siatce, a w tym miejscu nic nie stoi (np. przestawione obiekty): odblokuj
+        if (v === null && !solid[i] && !isNaN(terr[i]) && terr[i] > -2.5) { NG[i] = Math.round(terr[i] * 1000); phantom++; continue; }
+        NG[i] = v === null ? -32768 : Math.round(v * 1000); continue;
+      }
       if (!isNaN(terr[i])) NG[i] = terr[i] < -2.55 || obst[i] ? -32768 : Math.round(terr[i] * 1000);
       else if (inPlane(x, by_)) NG[i] = -60;
     }
-    W = NW; grid = NG;
+    W = NW; grid = NG; window.__phantom = phantom;
   }
   const blockSet = (x, by_) => { const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((by_ - W.y0) / W.cell); if (ix >= 0 && iy >= 0 && ix < W.w && iy < W.h) grid[iy * W.w + ix] = -32768; };
   const okolica = OK.buildOkolica({
@@ -556,7 +561,7 @@ async function main() {
     if (e.code === 'KeyZ') { if (!e.repeat && car.driving) car.toggleView(); return; }
     if (e.code === 'Space') { e.preventDefault(); if (car.driving) keys.add('Space'); else if (!e.repeat) jump(); return; }
     if (e.code === 'KeyR') fps.reload();
-    if (/^Digit[1-6]$/.test(e.code)) fps.select(+e.code[5] - 1);
+    if (/^Digit[1-7]$/.test(e.code)) fps.select(+e.code[5] - 1);
     if (e.code.startsWith('Arrow')) e.preventDefault();
     keys.add(e.code);
   });

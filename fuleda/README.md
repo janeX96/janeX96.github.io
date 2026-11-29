@@ -89,3 +89,27 @@ Maczeta: odcina trafioną część (głowa = śmierć), w tors trzeba 3 cięć, 
 Dźwięki: świst zamachu, uderzenie drewna/cięcie, osobny dźwięk w ścianę. Postacie jęczą i chrząkają po obrażeniach (losowe warianty,
 syntezowane, stała wysokość głosu dla danej postaci), przy śmierci w 60% przypadków słychać dźwięk konania. Strzał w głowę i odcięcie
 głowy są bez jęku.
+
+## Wnętrze Golfa, dziury po kulach
+
+Widok z kabiny: deska w stylu Golfa II (osłona zegarów, prędkościomierz do 200 km/h i obrotomierz z czerwonym polem, wskazówki
+pokazują prędkość i obroty), nawiewy, schowek, konsola z radiem, czteroramienna kierownica na kolumnie, lewarek w mieszku,
+hamulec ręczny, fotele w szarą tkaninę z zagłówkami, tylna kanapa, boczki drzwi z podłokietnikiem, klamką i korbką, podsufitka,
+osłony przeciwsłoneczne i lusterko.
+Kule zostawiają dziury na ścianach, ziemi, drzewach i krzakach (strzelba dodatkowo drobny śrut dookoła); znikają po ok. minucie.
+Niewidzialne przeszkody: odblokowane miejsca siatki, w których nic już nie stoi, domy i drzewa z okolicy odsunięte od dróg,
+a zderzenia auta liczone względem gruntu pod autem (wcześniej na zboczach auto zacinało się bez powodu).
+
+## Przyroda
+
+Na całym terenie rośnie ok. 14 tys. kęp trawy (skupiskami), polne kwiatki, leżą kamienie (duże są przeszkodą i zatrzymują kule),
+pnie z jaśniejszymi przekrojami i niskie krzaczki. Nic nie rośnie na drogach ani w domach. Elementy są instancjonowane, więc
+nie obciążają wyświetlania (klatka nadal ok. 2,5 ms).
+
+## Granat (7)
+
+Rzut w kierunku celownika po łuku (ok. 15 m/s, grawitacja), więc na dalsze cele trzeba celować wyżej. Granat odbija się od ziemi
+i ścian, toczy się i wybucha po 2,5 s: ognista kula, iskry, dym, błysk światła, osmalona ziemia (znika po minucie), huk i wstrząs kamery.
+Obrażenia (tylko fikcyjne postacie): do 3 m śmierć i urwane 3–5 części ciała, 3–6 m urwane 1–2 kończyny i przewrócenie,
+6–10 m przewrócenie i obrażenie jak strzał w tułów (postać potem wstaje; jeśli była już ranna, ginie). Fala odrzuca ciała,
+oderwane części, dekoracje (butelki i doniczki pękają) i piłki.

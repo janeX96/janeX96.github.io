@@ -15,38 +15,142 @@ export function createCar({ scene, ground, walk: W, fps, golf }) {
   body.add(golf.body);
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, side: THREE.DoubleSide, ...o });
   const PAINT = M(golf.paint ?? 0x7a1f1f, { roughness: 0.35, metalness: 0.3 }), DARK = M(0x1a1a1c, { roughness: 0.8 }),
-    TRIM = M(0x2a2a2e), SEAT = M(0x3a3026, { roughness: 0.9 }),
+    TRIM = M(0x2a2a2e),
     GLASS = new THREE.MeshStandardMaterial({ color: 0x9fb8c8, transparent: true, opacity: 0.16, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide }),
     TAIL = new THREE.MeshStandardMaterial({ color: 0x600000, emissive: 0xff1010, emissiveIntensity: 0 });
-  // Wnętrze widoczne tylko z widoku kierowcy (wtedy górna część karoserii Golfa jest schowana, żeby nie zasłaniała).
+  // Wnętrze w stylu Golfa II, widoczne tylko z widoku kierowcy (wtedy górna część karoserii jest schowana, żeby nie zasłaniała).
   const cab = new THREE.Group(); body.add(cab); cab.visible = false;
   const box = (m, w, h, d, x, y, z, p = cab) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); p.add(o); return o; };
   const B = golf.belt, R = golf.roof, ZW = golf.wsBase, ZT = golf.wsTop, ZB = golf.bPillar, ZC = golf.rear;
-  box(PAINT, WID - 0.14, 0.05, ZT - ZC + 0.05, 0, R - 0.03, (ZT + ZC) / 2);          // dach
-  const pillar = (x, z0, y0, z1, y1) => {
-    const a = new THREE.Vector3(x, y0, z0), b = new THREE.Vector3(x, y1, z1), o = new THREE.Mesh(new THREE.BoxGeometry(0.07, a.distanceTo(b), 0.08), PAINT);
+  const PLAST = M(0x2e2f32, { roughness: 0.9 }), PLAST2 = M(0x44464a, { roughness: 0.85 }), HEAD = M(0xb9b5ab, { roughness: 1 }),
+    DOOR = M(0x7d7f84, { roughness: 0.95 }), CARPET = M(0x161617, { roughness: 1 }), CHROME = M(0xc4c8cc, { metalness: 0.9, roughness: 0.25 }),
+    BLACK = M(0x111112, { roughness: 0.7 }), RED = M(0xb01818, { roughness: 0.8 });
+  // tapicerka foteli: szara tkanina w paski
+  const fab = document.createElement('canvas'); fab.width = 64; fab.height = 64;
+  { const c = fab.getContext('2d'); c.fillStyle = '#5a5c63'; c.fillRect(0, 0, 64, 64);
+    const st = ['#3e4046', '#70737b', '#4c4e55', '#8a8d95', '#45474d', '#62646c'];
+    for (let y = 0, k = 0; y < 64; k++) { const h = [6, 3, 8, 2, 5, 4][k % 6]; c.fillStyle = st[k % st.length]; c.fillRect(0, y, 64, h); y += h; }
+    for (let i = 0; i < 400; i++) { c.fillStyle = `rgba(0,0,0,${Math.random() * 0.15})`; c.fillRect(Math.random() * 64, Math.random() * 64, 1, 1); } }
+  const fabTex = new THREE.CanvasTexture(fab); fabTex.wrapS = fabTex.wrapT = THREE.RepeatWrapping; fabTex.repeat.set(2, 3); fabTex.colorSpace = THREE.SRGBColorSpace;
+  const SEAT = new THREE.MeshStandardMaterial({ map: fabTex, roughness: 1 });
+  // podsufitka, słupki z szarą okładziną, szyby
+  box(HEAD, WID - 0.16, 0.02, ZT - ZC + 0.1, 0, R - 0.06, (ZT + ZC) / 2);
+  const pillar = (x, z0, y0, z1, y1, m = PLAST2) => {
+    const a = new THREE.Vector3(x, y0, z0), b = new THREE.Vector3(x, y1, z1), o = new THREE.Mesh(new THREE.BoxGeometry(0.08, a.distanceTo(b), 0.09), m);
     o.position.copy(a).add(b).multiplyScalar(0.5);
     o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); cab.add(o);
   };
-  for (const x of [-(WID / 2 - 0.09), WID / 2 - 0.09]) { pillar(x, ZW, B, ZT, R); pillar(x, ZB, B, ZB, R); pillar(x, ZC - 0.1, B, ZC, R); }
+  for (const x of [-(WID / 2 - 0.1), WID / 2 - 0.1]) { pillar(x, ZW, B, ZT, R - 0.05); pillar(x, ZB, B, ZB, R - 0.05); pillar(x, ZC - 0.1, B, ZC, R - 0.05); }
   const glass = (w, a, b) => {
     const o = new THREE.Mesh(new THREE.PlaneGeometry(w, a.distanceTo(b)), GLASS);
     o.position.copy(a).add(b).multiplyScalar(0.5);
     o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); cab.add(o);
   };
-  glass(WID - 0.2, new THREE.Vector3(0, B, ZW), new THREE.Vector3(0, R, ZT));
-  box(DARK, WID - 0.14, 0.02, ZW - ZC, 0, B - 0.25, (ZW + ZC) / 2);                    // podłoga
-  for (const x of [-(WID / 2 - 0.06), WID / 2 - 0.06]) box(PAINT, 0.04, 0.3, ZW - ZC, x, B - 0.12, (ZW + ZC) / 2);   // boczki drzwi
-  box(TRIM, WID - 0.16, 0.13, 0.4, 0, B + 0.02, ZW - 0.12);                          // deska
-  box(DARK, 0.26, 0.07, 0.05, 0.36, B + 0.1, ZW - 0.32);                             // zegary
-  const wheel = new THREE.Group(); wheel.position.set(0.36, B + 0.08, ZW - 0.42); wheel.rotation.x = -0.6; cab.add(wheel);
+  glass(WID - 0.2, new THREE.Vector3(0, B, ZW), new THREE.Vector3(0, R - 0.05, ZT));
+  glass(WID - 0.2, new THREE.Vector3(0, B, ZC - 0.1), new THREE.Vector3(0, R - 0.05, ZC));
+  for (const x of [-(WID / 2 - 0.08), WID / 2 - 0.08]) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(ZW - ZC, R - 0.05 - B), GLASS); s.position.set(x, (B + R - 0.05) / 2, (ZW + ZC) / 2); s.rotation.y = Math.PI / 2; cab.add(s);
+  }
+  // podłoga i boczki drzwi z podłokietnikiem, klamką i korbką szyby
+  box(CARPET, WID - 0.14, 0.02, ZW - ZC + 0.3, 0, B - 0.5, (ZW + ZC) / 2);
+  for (const x of [0.36, -0.36]) { box(RED, 0.44, 0.005, 0.012, x, B - 0.485, ZW - 0.5); box(RED, 0.012, 0.005, 0.5, x + 0.22, B - 0.485, ZW - 0.75); box(RED, 0.012, 0.005, 0.5, x - 0.22, B - 0.485, ZW - 0.75); }   // dywaniki z czerwoną lamówką
+  for (const x of [0.25, -0.25]) { const w = box(BLACK, 0.5, 0.012, 0.02, x, B + 0.015, ZW + 0.06); w.rotation.z = x > 0 ? 0.12 : 0.05; }   // wycieraczki
+  for (const sx of [-1, 1]) {
+    const x = sx * (WID / 2 - 0.07);
+    box(DOOR, 0.04, 0.5, ZW - ZC, x, B - 0.25, (ZW + ZC) / 2);
+    box(PLAST, 0.06, 0.05, 0.42, x - sx * 0.04, B - 0.17, ZB + 0.28);                      // podłokietnik
+    box(CHROME, 0.02, 0.025, 0.09, x - sx * 0.035, B - 0.05, ZB + 0.55);                  // klamka
+    const crank = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 6), PLAST); crank.rotation.x = Math.PI / 2;
+    crank.position.set(x - sx * 0.04, B - 0.3, ZB + 0.45); cab.add(crank);
+    box(PLAST, 0.025, 0.06, 0.012, x - sx * 0.05, B - 0.3, ZB + 0.49);
+  }
+  // deska rozdzielcza (Golf II): grafitowa półka, kratki nawiewu na końcach, w środku przyciski, radio i suwaki ogrzewania
+  box(PLAST2, WID - 0.12, 0.09, 0.46, 0, B + 0.02, ZW - 0.2);
+  box(PLAST, WID - 0.12, 0.3, 0.1, 0, B - 0.17, ZW - 0.42);
+  box(PLAST2, WID - 0.12, 0.03, 0.12, 0, B - 0.06, ZW - 0.44);                            // listwa pod zegarami
+  const grille = (x, y, w, h) => {
+    box(PLAST, w + 0.02, h + 0.02, 0.02, x, y, ZW - 0.475);
+    box(BLACK, w, h, 0.02, x, y, ZW - 0.478);
+    for (let k = 1; k < 4; k++) box(PLAST2, w, 0.004, 0.01, x, y - h / 2 + k * h / 4, ZW - 0.49);
+    for (let k = 1; k < 5; k++) box(PLAST2, 0.004, h, 0.01, x - w / 2 + k * w / 5, y, ZW - 0.49);
+  };
+  grille(WID / 2 - 0.17, B - 0.03, 0.12, 0.08); grille(-(WID / 2 - 0.17), B - 0.03, 0.12, 0.08);
+  grille(-0.05, B - 0.21, 0.13, 0.05); grille(-0.21, B - 0.21, 0.13, 0.05);
+  // środek: trzy przyciski (jeden czerwony, światła awaryjne), radio kasetowe, suwaki i pokrętło ogrzewania
+  for (const [x, m] of [[0.0, PLAST], [-0.045, PLAST], [-0.09, RED]]) box(m, 0.035, 0.045, 0.02, x, B + 0.07, ZW - 0.475);
+  box(BLACK, 0.27, 0.07, 0.02, -0.25, B + 0.06, ZW - 0.475);
+  for (let k = 0; k < 6; k++) box(CHROME, 0.016, 0.012, 0.012, -0.31 + k * 0.022, B + 0.045, ZW - 0.49);
+  for (const x of [-0.14, -0.36]) { const kn = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 10), CHROME); kn.rotation.x = Math.PI / 2; kn.position.set(x, B + 0.07, ZW - 0.49); cab.add(kn); }
+  box(new THREE.MeshStandardMaterial({ color: 0x302010, emissive: 0xffa030, emissiveIntensity: 0.5 }), 0.08, 0.012, 0.005, -0.25, B + 0.075, ZW - 0.488);
+  box(BLACK, 0.27, 0.07, 0.02, -0.25, B - 0.025, ZW - 0.475);
+  for (const y of [-0.01, -0.035]) box(CHROME, 0.16, 0.008, 0.01, -0.27, B + y, ZW - 0.49);
+  { const kn = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 12), PLAST2); kn.rotation.x = Math.PI / 2; kn.position.set(-0.14, B - 0.025, ZW - 0.49); cab.add(kn); }
+  box(PLAST, 0.36, 0.13, 0.02, -0.4, B - 0.2, ZW - 0.475);                                // schowek
+  box(PLAST, 0.26, 0.42, 0.3, -0.05, B - 0.35, ZW - 0.55);                                // konsola
+  box(PLAST2, 0.22, 0.06, 0.12, -0.05, B - 0.3, ZW - 0.72);                               // schowek-popielniczka
+  box(BLACK, 0.16, 0.025, 0.01, -0.05, B - 0.29, ZW - 0.785);
+  // zegary w prostokątnej osłonie przed kierowcą: prędkościomierz, kontrolki, obrotomierz; obok dwa przełączniki
+  box(PLAST2, 0.6, 0.05, 0.26, 0.31, B + 0.14, ZW - 0.34);
+  box(PLAST2, 0.6, 0.2, 0.03, 0.31, B + 0.04, ZW - 0.47);
+  box(BLACK, 0.54, 0.15, 0.02, 0.31, B + 0.04, ZW - 0.475);
+  for (let k = 0; k < 6; k++) box(new THREE.MeshStandardMaterial({ color: 0x200505, emissive: [0xff2020, 0x20ff40, 0xffa020][k % 3], emissiveIntensity: 0.25 }), 0.012, 0.008, 0.004, 0.29 + (k % 3) * 0.02, B + 0.06 - Math.floor(k / 3) * 0.02, ZW - 0.488);
+  for (const y of [0.07, 0.0]) box(PLAST, 0.03, 0.045, 0.02, 0.64, B + y, ZW - 0.475);
+  function dial(max, step, red, label) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d');
+    c.fillStyle = '#0c0c0d'; c.beginPath(); c.arc(64, 64, 63, 0, 7); c.fill();
+    c.strokeStyle = '#ddd'; c.fillStyle = '#ddd'; c.font = 'bold 12px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let v = 0; v <= max; v += step / 2) {
+      const a = (135 - v / max * 270) * Math.PI / 180, major = v % step === 0;
+      c.strokeStyle = red && v >= red ? '#e03030' : '#ddd'; c.lineWidth = major ? 3 : 1.5;
+      c.beginPath(); c.moveTo(64 - Math.sin(a) * 58, 64 - Math.cos(a) * 58); c.lineTo(64 - Math.sin(a) * (major ? 48 : 53), 64 - Math.cos(a) * (major ? 48 : 53)); c.stroke();
+      if (major) { c.fillStyle = red && v >= red ? '#e03030' : '#ddd'; c.fillText(String(label ? v / label : v), 64 - Math.sin(a) * 37, 64 - Math.cos(a) * 37); }
+    }
+    c.font = '9px sans-serif'; c.fillStyle = '#aaa'; c.fillText(label ? 'x1000/min' : 'km/h', 64, 92);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const g = new THREE.Group(); g.rotation.y = Math.PI;
+    g.add(new THREE.Mesh(new THREE.CircleGeometry(0.058, 32), new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.6 })));
+    const needle = new THREE.Group(); needle.position.z = 0.003; g.add(needle);
+    const n = new THREE.Mesh(new THREE.PlaneGeometry(0.004, 0.05), new THREE.MeshBasicMaterial({ color: 0xff5020 })); n.position.y = 0.022; needle.add(n);
+    needle.add(new THREE.Mesh(new THREE.CircleGeometry(0.008, 12), PLAST));
+    return { g, needle, max };
+  }
+  const speedo = dial(200, 20, 0, 0), tacho = dial(7000, 1000, 6000, 1000);
+  speedo.g.position.set(0.44, B + 0.055, ZW - 0.488); tacho.g.position.set(0.18, B + 0.055, ZW - 0.488); speedo.g.scale.setScalar(1.15); tacho.g.scale.setScalar(1.15);
+  cab.add(speedo.g, tacho.g);
+  // kierownica: czteroramienna, z kolumną
+  const wheel = new THREE.Group(); wheel.position.set(0.36, B - 0.05, ZW - 0.62); wheel.rotation.x = 0.42; cab.add(wheel);
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.3, 10), PLAST); column.rotation.x = Math.PI / 2; column.position.z = 0.15; wheel.add(column);
   const steer = new THREE.Group(); wheel.add(steer);
-  steer.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.016, 8, 24), DARK));
-  { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.02), DARK); steer.add(sp);
-    const sp2 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.02), DARK); sp2.position.y = -0.08; steer.add(sp2); }
-  for (const x of [0.36, -0.36]) { box(SEAT, 0.5, 0.12, 0.5, x, B - 0.2, ZB + 0.15); box(SEAT, 0.5, 0.6, 0.12, x, B + 0.1, ZB - 0.12).rotation.x = -0.15; }
-  box(SEAT, WID - 0.2, 0.45, 0.45, 0, B - 0.05, ZC + 0.4);
-  box(DARK, 0.2, 0.06, 0.02, 0, R - 0.1, ZT - 0.05);                                  // lusterko
+  // kierownica jak w Golfie II: gruby wieniec, prostokątna poduszka z czterema okrągłymi przyciskami
+  steer.add(new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.024, 12, 36), PLAST2));
+  { const pad = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.15, 0.04), PLAST2); pad.position.y = -0.02; steer.add(pad);
+    for (const a of [0.25, Math.PI - 0.25, Math.PI + 0.35, -0.35]) {
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.03), PLAST2);
+      sp.position.set(Math.cos(a) * 0.165, Math.sin(a) * 0.165 - 0.02, 0); sp.rotation.z = a; steer.add(sp);
+    }
+    for (const [x, y] of [[-0.09, 0.025], [0.09, 0.025], [-0.09, -0.065], [0.09, -0.065]]) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.012, 16), PLAST); b.rotation.x = Math.PI / 2; b.position.set(x, y, -0.025); steer.add(b);
+    }
+    const emb = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.003, 6, 16), PLAST); emb.position.set(0, -0.02, -0.022); steer.add(emb); }
+  // manetki kierunkowskazów i wycieraczek
+  for (const sx of [1, -1]) { const sk = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.012, 0.015), PLAST); sk.position.set(sx * 0.1, 0.02, 0.06); wheel.add(sk); }
+  // dźwignia biegów w mieszku i hamulec ręczny
+  { const boot = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.08, 10), PLAST); boot.position.set(0, B - 0.12, ZB + 0.32); cab.add(boot);
+    const lever = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.2, 6), CHROME); lever.position.set(0, B - 0.0, ZB + 0.3); lever.rotation.x = -0.15; cab.add(lever);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), PLAST); knob.position.set(0, B + 0.1, ZB + 0.29); cab.add(knob);
+    box(PLAST, 0.16, 0.12, 0.5, 0, B - 0.38, ZB + 0.05);                                    // tunel
+    const hb = box(PLAST2, 0.035, 0.03, 0.22, 0, B - 0.28, ZB - 0.02); hb.rotation.x = -0.25; }
+  // fotele z zagłówkami, tylna kanapa
+  for (const x of [0.36, -0.36]) {
+    box(SEAT, 0.48, 0.13, 0.5, x, B - 0.36, ZB + 0.1);
+    const back = box(SEAT, 0.48, 0.62, 0.12, x, B - 0.04, ZB - 0.2); back.rotation.x = -0.18;
+    box(SEAT, 0.26, 0.17, 0.08, x, B + 0.36, ZB - 0.28);
+    for (const px of [-0.08, 0.08]) box(CHROME, 0.012, 0.08, 0.012, x + px, B + 0.25, ZB - 0.27);
+  }
+  box(SEAT, WID - 0.22, 0.14, 0.45, 0, B - 0.36, ZC + 0.42); box(SEAT, WID - 0.22, 0.55, 0.12, 0, B - 0.05, ZC + 0.15).rotation.x = -0.2;
+  // osłony przeciwsłoneczne i lusterko
+  for (const x of [0.36, -0.36]) { const v = box(HEAD, 0.4, 0.02, 0.16, x, R - 0.09, ZT - 0.12); v.rotation.x = 0.15; }
+  box(PLAST, 0.02, 0.07, 0.02, 0, R - 0.1, ZT - 0.06); box(PLAST, 0.22, 0.06, 0.025, 0, R - 0.15, ZT - 0.08);
   box(TAIL, WID - 0.3, 0.06, 0.02, 0, golf.tailY, -LEN / 2 - 0.01, body);            // światło stopu
   // koła Golfa: obracają się, przednie skręcają
   const wheels = golf.wheels.map(w => {
@@ -68,8 +172,12 @@ export function createCar({ scene, ground, walk: W, fps, golf }) {
     return pts;
   };
   let hitPt = null;
+  // Auto mieści się, gdy pod każdym narożnikiem jest grunt i nie ma uskoku: narożniki porównujemy z gruntem pod środkiem
+  // (nie z wygładzoną wysokością auta, która przy szybkiej jeździe po zboczu zostaje w tyle i dawała fałszywe zderzenia).
   const fits = (x, z, h, y) => {
-    for (const [px, pz] of corners(x, z, h)) { const g = ground(px, pz); if (g === null || g < -0.1 || Math.abs(g - y) > 0.4) { hitPt = [px, pz]; return false; } }
+    const gc = ground(x, z);
+    if (gc === null || Math.abs(gc - y) > 0.6) { hitPt = [x, z]; return false; }
+    for (const [px, pz] of corners(x, z, h)) { const g = ground(px, pz); if (g === null || g < -2.3 || Math.abs(g - gc) > 0.55) { hitPt = [px, pz]; return false; } }
     return true;
   };
 
@@ -191,6 +299,9 @@ export function createCar({ scene, ground, walk: W, fps, golf }) {
     st.rot += vF / WR * dt;
     for (const w of wheels) { w.spin.rotation.x = st.rot; if (w.front) w.pivot.rotation.y = st.steer; }
     steer.rotation.z = -st.steer * 4;
+    const deg = Math.PI / 180;
+    speedo.needle.rotation.z = (135 - Math.min(1, Math.abs(vF) * 3.6 / speedo.max) * 270) * deg;
+    tacho.needle.rotation.z = (135 - Math.min(1, (eng ? eng.rpm : 0) / tacho.max) * 270) * deg;
     TAIL.emissiveIntensity = on && (t < 0 && vF > 0.5 || hand) ? 2.5 : 0;
     // dźwięk: obroty z biegów
     if (eng) {
@@ -246,6 +357,7 @@ export function createCar({ scene, ground, walk: W, fps, golf }) {
     },
     update, root,
     place(x, z, h) { st.pos.set(x, 0, z); st.h = h; st.v.set(0, 0, 0); st.y = ground(x, z) ?? 0; },
+    fitsAt: (x, z, h) => fits(x, z, h, ground(x, z) ?? 0),
     get pos() { return st.pos; }, get vel() { return st.v; }, get y() { return st.y; }, len: LEN, wid: WID,
   };
 }

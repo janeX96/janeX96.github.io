@@ -66,13 +66,15 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
 
   // ---- drogi szutrowe
   const roadMat = new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
+  const roadPts = [];          // punkty osi dróg (do odsuwania domów i drzew od drogi)
+  const nearRoad = (x, y) => { let d = 1e9; for (const [a, b] of roadPts) d = Math.min(d, Math.hypot(x - a, y - b)); return d; };
   for (const line of ROADS) {
     const pts = [];
     for (let i = 1; i < line.length; i++) {
       const a = [bx(line[i - 1][1]), by(line[i - 1][0])], b = [bx(line[i][1]), by(line[i][0])], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.6);
       for (let k = 0; k < n; k++) pts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
     }
-    const l = line[line.length - 1]; pts.push([bx(l[1]), by(l[0])]);
+    const l = line[line.length - 1]; pts.push([bx(l[1]), by(l[0])]); roadPts.push(...pts);
     const P = [], UV = [], I = [], HW = 2.0; let dist = 0;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -95,7 +97,15 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
   const doorMat = M(0x4a3020), frameMat = M(0xf0ece4);
   const houses = [];
   for (const [px0, py0, px1, py1, roofC, floors, kind] of HOUSES) {
-    const x0 = bx(py0), x1 = bx(py1), y0 = by(px0), y1 = by(px1);
+    let x0 = bx(py0), x1 = bx(py1), y0 = by(px0), y1 = by(px1);
+    // zdjęcie jest niedokładne: dom, w który wjeżdża droga, odsuwamy od niej (pas jezdni 2 m + 1 m zapasu)
+    for (let k = 0; k < 30; k++) {
+      let worst = null;
+      for (let t = 0; t <= 1; t += 0.1) for (const [px, py] of [[x0 + (x1 - x0) * t, y0], [x0 + (x1 - x0) * t, y1], [x0, y0 + (y1 - y0) * t], [x1, y0 + (y1 - y0) * t]])
+        for (const [a, b] of roadPts) { const d = Math.hypot(px - a, py - b); if (d < 3.2 && (!worst || d < worst.d)) worst = { d, nx: (px - a) / (d || 1), ny: (py - b) / (d || 1) }; }
+      if (!worst) break;
+      const m = 3.3 - worst.d; x0 += worst.nx * m; x1 += worst.nx * m; y0 += worst.ny * m; y1 += worst.ny * m;
+    }
     if (inOld((x0 + x1) / 2, (y0 + y1) / 2, 2)) continue;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, d = y1 - y0, base = g(cx, cy);
     const H = kind === 'barn' ? 4.5 : floors === 2 ? 5.6 : 3.0, along = w >= d;
@@ -141,11 +151,11 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     for (let i = 0; i < n; i++) {
       const a = rnd(0, Math.PI * 2), rr = rnd(0, r) * S, x = bx(py) + Math.cos(a) * rr, y = by(px) + Math.sin(a) * rr;
       if (inOld(x, y, 1)) continue;
-      trees.push({ x, y, type, s: rnd(0.8, 1.3) });
+      if (nearRoad(x, y) > 3.2) trees.push({ x, y, type, s: rnd(0.8, 1.3) });
     }
   // ściana lasu na krańcach terenu (zamyka świat)
-  for (let x = BOUNDS.x0 + 2; x < BOUNDS.x1; x += rnd(3, 5)) for (const y of [BOUNDS.y1 - 2, BOUNDS.y1 - 6]) trees.push({ x: x + rnd(-1, 1), y: y + rnd(-1, 1), type: 's', s: rnd(1.1, 1.6) });
-  for (let y = 0; y < BOUNDS.y1; y += rnd(3, 5)) for (const x of [BOUNDS.x0 + 2, BOUNDS.x1 - 2]) trees.push({ x: x + rnd(-1, 1), y, type: 's', s: rnd(1.1, 1.6) });
+  for (let x = BOUNDS.x0 + 2; x < BOUNDS.x1; x += rnd(3, 5)) for (const y of [BOUNDS.y1 - 2, BOUNDS.y1 - 6]) { const tx = x + rnd(-1, 1), ty = y + rnd(-1, 1); if (nearRoad(tx, ty) > 4) trees.push({ x: tx, y: ty, type: 's', s: rnd(1.1, 1.6) }); }
+  for (let y = 0; y < BOUNDS.y1; y += rnd(3, 5)) for (const x of [BOUNDS.x0 + 2, BOUNDS.x1 - 2]) { const tx = x + rnd(-1, 1); if (nearRoad(tx, y) > 4) trees.push({ x: tx, y, type: 's', s: rnd(1.1, 1.6) }); }
   const inst = (geo, mat, list, f) => {
     const im = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4();
     list.forEach((t, i) => { f(m4, t); im.setMatrixAt(i, m4); });
@@ -164,10 +174,104 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
   const hedge = [];
   for (const [a, b] of HEDGES) {
     const x0 = bx(a[1]), y0 = by(a[0]), x1 = bx(b[1]), y1 = by(b[0]), n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1.1);
-    for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n; if (!inOld(x, y, 1)) hedge.push({ x, y, s: rnd(0.8, 1.15) }); }
+    for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n; if (!inOld(x, y, 1) && nearRoad(x, y) > 3.2) hedge.push({ x, y, s: rnd(0.8, 1.15) }); }
   }
   statics.push(inst(new THREE.IcosahedronGeometry(0.9, 1), leaf2, hedge, (m, t) => at(m, t, 0.8, 1)));
   for (const t of hedge) block.circle(t.x, t.y, 0.8);
+
+  // ---- przyroda: kępy trawy, polne kwiatki, kamienie, leżące pnie, krzaczki
+  {
+    // drogi sceny (przed domem i pętla dookoła) – tam nic nie rośnie
+    const loop = [];
+    { const XW = -10, XE = 21.6, YB = 28, YF = 3.6, R = 5;
+      for (let y = YF; y < YB - R; y += 1) loop.push([XW, y], [XE, y]);
+      for (let x = XW + R; x < XE - R; x += 1) loop.push([x, YB]);
+      for (let a = 0; a <= Math.PI / 2; a += 0.15) loop.push([XW + R - Math.cos(a) * R, YB - R + Math.sin(a) * R], [XE - R + Math.cos(a) * R, YB - R + Math.sin(a) * R]); }
+    const offRoad = (x, y, m) => {
+      if (y > 2.2 && y < 5.4 && x > -46 && x < 61) return false;                    // droga przed domem
+      if (x > -6.5 && x < 12 && y > 6 && y < 17) return false;                        // dom sceny
+      for (const [a, b] of loop) if (Math.hypot(x - a, y - b) < 2.1 + m) return false;
+      return nearRoad(x, y) > 2.3 + m;
+    };
+    const okSpot = (x, y, m = 0) => { const h = ground(x, -y); return h !== null && h > -1.5 && offRoad(x, y, m); };
+    const Q = new THREE.Quaternion(), E = new THREE.Euler(), S3 = new THREE.Vector3(), P3 = new THREE.Vector3(), M4 = new THREE.Matrix4();
+    const place = (im, i, x, y, yOff, rx, ry, rz, sx, sy = sx, sz = sx) => {
+      P3.set(x, g(x, y) + yOff, -y); Q.setFromEuler(E.set(rx, ry, rz)); S3.set(sx, sy, sz); im.setMatrixAt(i, M4.compose(P3, Q, S3));
+    };
+    // kępa trawy: kilka źdźbeł-trójkątów, ciemne u nasady, jasne na końcach
+    const blades = [], cols = [];
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * Math.PI * 2 + rnd(-0.3, 0.3), r = rnd(0, 0.06), lean = rnd(0.1, 0.45), h = rnd(0.18, 0.38), w = 0.018;
+      const bx_ = Math.cos(a) * r, bz = Math.sin(a) * r, tx = bx_ + Math.cos(a) * lean * h, tz = bz + Math.sin(a) * lean * h;
+      const px = -Math.sin(a) * w, pz = Math.cos(a) * w;
+      blades.push(bx_ - px, 0, bz - pz, bx_ + px, 0, bz + pz, tx, h, tz);
+      cols.push(0.08, 0.14, 0.05, 0.08, 0.14, 0.05, 0.26, 0.40, 0.14);
+    }
+    const tuftGeo = new THREE.BufferGeometry();
+    tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3));
+    tuftGeo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); tuftGeo.computeVertexNormals();
+    const tufts = [];
+    for (let k = 0; k < 26000 && tufts.length < 14000; k++) {
+      // skupiska: część losowana obok poprzedniej kępy
+      const prev = tufts.length && rnd() < 0.55 ? tufts[tufts.length - 1] : null;
+      const x = prev ? prev[0] + rnd(-0.8, 0.8) : rnd(BOUNDS.x0 + 3, BOUNDS.x1 - 3), y = prev ? prev[1] + rnd(-0.8, 0.8) : rnd(-6, BOUNDS.y1 - 8);
+      if (okSpot(x, y)) tufts.push([x, y]);
+    }
+    const grass = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 }), tufts.length);
+    tufts.forEach(([x, y], i) => place(grass, i, x, y, -0.01, 0, rnd(0, 6.28), 0, rnd(0.7, 1.5), rnd(0.7, 1.6)));
+    grass.receiveShadow = true; scene.add(grass);
+    // polne kwiatki
+    const fl = [];
+    for (let k = 0; k < 4000 && fl.length < 1800; k++) { const x = rnd(BOUNDS.x0 + 3, BOUNDS.x1 - 3), y = rnd(-4, BOUNDS.y1 - 8); if (okSpot(x, y)) fl.push([x, y]); }
+    const flowers = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.025, 0), new THREE.MeshStandardMaterial({ roughness: 0.8 }), fl.length);
+    const FC = [0xf4f0e0, 0xf0d040, 0xb070e0, 0xe05070, 0x6080ff].map(c => new THREE.Color(c));
+    fl.forEach(([x, y], i) => { place(flowers, i, x, y, rnd(0.12, 0.25), 0, 0, 0, 1); flowers.setColorAt(i, FC[Math.floor(rnd(0, FC.length))]); });
+    scene.add(flowers);
+    // kamienie: dużo małych, trochę dużych (duże są przeszkodą)
+    const stoneGeo = new THREE.DodecahedronGeometry(1, 0);
+    { const P = stoneGeo.attributes.position; for (let i = 0; i < P.count; i++) P.setXYZ(i, P.getX(i) * rnd(0.85, 1.15), P.getY(i) * rnd(0.6, 0.9), P.getZ(i) * rnd(0.85, 1.15)); stoneGeo.computeVertexNormals(); }
+    const st = [];
+    for (let k = 0; k < 3000 && st.length < 420; k++) {
+      const x = rnd(BOUNDS.x0 + 3, BOUNDS.x1 - 3), y = rnd(-4, BOUNDS.y1 - 8), big = rnd() < 0.12, r = big ? rnd(0.35, 0.7) : rnd(0.05, 0.2);
+      if (big && inOld(x, y, 2)) continue;
+      if (okSpot(x, y, r)) st.push([x, y, r]);
+    }
+    const stones = new THREE.InstancedMesh(stoneGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), st.length);
+    const SC = [0x7d7a72, 0x8e8a80, 0x6a675f, 0x9a948a, 0x5f5d58].map(c => new THREE.Color(c));
+    st.forEach(([x, y, r], i) => {
+      place(stones, i, x, y, r * 0.25, rnd(-0.3, 0.3), rnd(0, 6.28), rnd(-0.3, 0.3), r, r * rnd(0.6, 0.9), r * rnd(0.8, 1.2));
+      stones.setColorAt(i, SC[Math.floor(rnd(0, SC.length))]);
+      if (r > 0.3) block.circle(x, y, r * 0.9);
+    });
+    stones.castShadow = stones.receiveShadow = true; scene.add(stones); statics.push(stones);
+    // leżące pnie (z korą i jaśniejszymi przekrojami)
+    const lg = [];
+    for (let k = 0; k < 600 && lg.length < 22; k++) {
+      const x = rnd(BOUNDS.x0 + 5, BOUNDS.x1 - 5), y = rnd(0, BOUNDS.y1 - 10), L = rnd(1.8, 4), r = rnd(0.14, 0.26), a = rnd(0, Math.PI);
+      if (inOld(x, y, 2)) continue;
+      let ok = true; for (let t = -0.5; t <= 0.5; t += 0.25) if (!okSpot(x + Math.cos(a) * L * t, y + Math.sin(a) * L * t, r + 0.3)) ok = false;
+      if (ok) lg.push([x, y, L, r, a]);
+    }
+    const logGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true), capGeo = new THREE.CircleGeometry(1, 10);
+    const logs = new THREE.InstancedMesh(logGeo, M(0x4d3a28, { flatShading: true }), lg.length), caps = new THREE.InstancedMesh(capGeo, M(0xb08a5a), lg.length * 2);
+    lg.forEach(([x, y, L, r, a], i) => {
+      P3.set(x, g(x, y) + r * 0.85, -y); Q.setFromEuler(E.set(0, a, Math.PI / 2, 'YXZ')); S3.set(r, L, r); logs.setMatrixAt(i, M4.compose(P3, Q, S3));
+      for (const s of [-1, 1]) {
+        const cx = x + Math.cos(a) * L / 2 * s, cy = y + Math.sin(a) * L / 2 * s;
+        P3.set(cx, g(x, y) + r * 0.85, -cy); Q.setFromEuler(E.set(0, Math.atan2(s * Math.cos(a), -s * Math.sin(a)), 0)); S3.set(r * 0.95, r * 0.95, 1);
+        caps.setMatrixAt(i * 2 + (s > 0 ? 1 : 0), M4.compose(P3, Q, S3));
+      }
+      for (let t = -0.5; t <= 0.5; t += 0.1) block.circle(x + Math.cos(a) * L * t, y + Math.sin(a) * L * t, r + 0.05);
+    });
+    logs.castShadow = true; scene.add(logs, caps); statics.push(logs);
+    // niskie krzaczki
+    const bs = [];
+    for (let k = 0; k < 2000 && bs.length < 160; k++) { const x = rnd(BOUNDS.x0 + 3, BOUNDS.x1 - 3), y = rnd(-3, BOUNDS.y1 - 8), r = rnd(0.25, 0.55); if (!inOld(x, y, 1) && okSpot(x, y, r)) bs.push([x, y, r]); }
+    const shrubs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), M(0xffffff, { flatShading: true }), bs.length);
+    const BC = [0x2f4f24, 0x3a5a2a, 0x2a4420, 0x45632e].map(c => new THREE.Color(c));
+    bs.forEach(([x, y, r], i) => { place(shrubs, i, x, y, r * 0.5, 0, rnd(0, 6.28), 0, r, r * 0.75, r); shrubs.setColorAt(i, BC[Math.floor(rnd(0, BC.length))]); if (r > 0.45) block.circle(x, y, r * 0.8); });
+    shrubs.castShadow = true; scene.add(shrubs); statics.push(shrubs);
+  }
 
   // ---- ozdoby
   const props = new THREE.Group(); scene.add(props);
