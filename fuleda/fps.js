@@ -292,11 +292,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     const { body, arms, legs, s } = npc, k = Math.min(1, dt * 7), woman = npc.kind === 'woman';
     const ph = npc.dist / (s.leg * 1.4) * Math.PI;
     const run = npc.alive && !npc.prone && (woman || npc.panic > 0);
-    if (!npc.alive) bend(npc, 0.15, -0.25, ph, k);
+    if (!npc.alive || npc.knock > 0) bend(npc, 0.15, -0.25, ph, k);
     else if (npc.prone) bend(npc, i => 0.2 + Math.max(0, Math.sin(ph + i * Math.PI)) * 0.5, -0.7, ph, 1);
     else bend(npc, i => 0.1 + Math.max(0, Math.sin(ph + i * Math.PI + 1.3)) * (run ? 1.3 : 0.75),
       i => woman ? -0.6 + Math.sin(ph + i) * 0.3 : -(run ? 1.3 : 0.25) - Math.max(0, -Math.sin(ph + i * Math.PI)) * 0.3, ph, 1);
-    if (!npc.alive) {
+    if (!npc.alive || npc.knock > 0) {
       body.rotation.x = lerp(body.rotation.x, npc.deadRot, Math.min(1, dt * 5));
       body.position.y = lerp(body.position.y, s.d / 2 + 0.02, Math.min(1, dt * 5));
       for (const a of arms) { a.rotation.x = lerp(a.rotation.x, npc.deadRot > 0 ? 2.6 : 0.3, k); a.rotation.z = lerp(a.rotation.z, a.userData.side * 1.1, k); }
@@ -442,13 +442,50 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     return true;
   }
 
-  let kills = 0;
+  let kills = 0, basiaKills = 0;
+  const showKills = () => { hud.kills.textContent = `Zabici: ${kills} · Basia: ${basiaKills}`; };
   function die(npc, dir) {
     npc.alive = false; npc.deadT = 0;
     const fwd = V(Math.sin(npc.heading), 0, Math.cos(npc.heading));
     npc.deadRot = npc.prone ? Math.PI / 2 : (dir.dot(fwd) > 0 ? 1 : -1) * Math.PI / 2;
     if (npc.kind === 'woman' && 'speechSynthesis' in window) speechSynthesis.cancel();
-    kills++; hud.kills.textContent = `Zabici: ${kills}`;
+    kills++; if (npc.kind === 'woman') basiaKills++; showKills();
+  }
+  // Potrącenie: < 4 m/s przewraca, 4–8 zabija (plama krwi), od 8 m/s urywa kończyny, im szybciej tym więcej.
+  function hitByCar(npc, speed, vel) {
+    if ((npc.carCool || 0) > 0) return false;
+    npc.carCool = 0.5;
+    const dir = V(vel.x, 0, vel.z).normalize(), p = npc.root.position;
+    const chest = p.clone().add(V(0, npc.prone || !npc.alive ? 0.3 : 1.1, 0));
+    bloodBurst(chest, dir, speed < 4 ? 6 : 25 + speed * 3); sndHit(chest);
+    npc.slide = dir.clone().multiplyScalar(speed * (npc.alive ? 0.7 : 0.4));
+    if (npc.alive && speed < 4) {
+      npc.knock = 3.5; npc.panic = 25; npc.hurt = true;
+      const fwd = V(Math.sin(npc.heading), 0, Math.cos(npc.heading));
+      npc.deadRot = (dir.dot(fwd) > 0 ? 1 : -1) * Math.PI / 2;
+      return true;
+    }
+    if (npc.alive) {
+      die(npc, dir);
+      const g = ground(p.x, p.z) ?? p.y;
+      for (let i = 0; i < 4; i++) splat(p.x + rnd(-0.4, 0.4) + dir.x * 0.5, g, p.z + rnd(-0.4, 0.4) + dir.z * 0.5, rnd(0.3, 0.6));
+      npc.pool = 1.5;     // kałuża rośnie jeszcze chwilę pod ciałem
+    }
+    if (speed >= 8) {
+      const n = speed >= 14 ? 5 : speed >= 11 ? 3 : speed >= 9.5 ? 2 : 1;
+      const order = ['legL', 'legR', 'armL', 'armR', 'head'].sort(() => Math.random() - 0.5);
+      if (speed >= 11 && order.indexOf('head') >= n) order.splice(n - 1, 0, 'head');
+      let cut = 0;
+      for (const part of order) {
+        if (cut >= n) break;
+        if (detach(npc, part, dir)) {
+          cut++;
+          const d = debris[debris.length - 1];
+          d.v.copy(dir).multiplyScalar(speed * rnd(0.6, 1.1)).add(V(rnd(-1.5, 1.5), rnd(2, 5), rnd(-1.5, 1.5)));
+        }
+      }
+    }
+    return true;
   }
   function damage({ npc, part }, point, dir) {
     bloodBurst(point, dir, 30); sndHit(point); marker();
@@ -568,6 +605,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   const sndMag = (d, f) => { if (ac) burst(ac.currentTime + d, 0.05, f, 3, 0.5); };
 
   let curI = 0, cur = WEAPONS[0], state = 'switch', st = 0, cool = 0, recoil = 0, flashT = 0, tilt = 1, bob = 0;
+  let driving = false;
   let started = false, spread = 0, trigger = false, aiming = false, aimK = 0, burstN = 0, sinceShot = 9, magIn = false, speedNow = 0;
   const punch = { x: 0, y: 0 };
   const lastCam = V(), BASE_FOV = camera.fov;
@@ -598,7 +636,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   }
   function fire() {
     const w = cur;
-    if (!started || state === 'switch' || cool > 0) return false;
+    if (!started || driving || state === 'switch' || cool > 0) return false;
     if (state === 'reload') { if (w.reload === 'shell' && w.ammo > 0) state = 'idle'; else return false; }
     if (state !== 'idle') return false;
     if (w.ammo <= 0) { sndDry(); cool = 0.25; reload(); return false; }
@@ -660,9 +698,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     flash.visible = flashT > 0; flash.scale.setScalar(rnd(0.15, 0.28)); flash.material.rotation = rnd(0, TAU);
     flashLight.intensity = flashT > 0 ? 30 : 0;
     hud.cross.style.setProperty('--gap', `${5 + (spread * (w.spreadK ? 16 : 6) + recoil * 6) * (1 - aimK * 0.6)}px`);
-    hud.cross.style.opacity = aimK > 0.05 ? 0 : 1;             // przy celowaniu tylko przyrządy / luneta
+    hud.cross.style.opacity = aimK > 0.05 || driving ? 0 : 1;  // przy celowaniu tylko przyrządy / luneta
     const sc = w.scope ? Math.max(0, (aimK - 0.7) / 0.3) : 0;
-    hud.scope.style.opacity = sc; rig.visible = sc < 0.5;
+    hud.scope.style.opacity = sc; rig.visible = sc < 0.5 && !driving;
+    hud.ammo.style.display = hud.list.style.display = driving ? 'none' : '';
   }
 
   // ------------------------------------------------------------------ HUD
@@ -690,7 +729,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
   #fpsScope i{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#c00}`;
   document.head.appendChild(css);
   const root = document.createElement('div'); root.id = 'fpsHud'; root.className = 'hidden';
-  root.innerHTML = '<div id="fpsScope"><i></i></div><div id="fpsCross"><i></i><i></i><i></i><i></i></div><div id="fpsMark"></div><div id="fpsList"></div><div id="fpsAmmo"></div><div id="fpsKills">Zabici: 0</div>';
+  root.innerHTML = '<div id="fpsScope"><i></i></div><div id="fpsCross"><i></i><i></i><i></i><i></i></div><div id="fpsMark"></div><div id="fpsList"></div><div id="fpsAmmo"></div><div id="fpsKills">Zabici: 0 · Basia: 0</div>';
   document.body.appendChild(root);
   const hud = { cross: root.querySelector('#fpsCross'), mark: root.querySelector('#fpsMark'), ammo: root.querySelector('#fpsAmmo'),
     list: root.querySelector('#fpsList'), kills: root.querySelector('#fpsKills'), scope: root.querySelector('#fpsScope') };
@@ -722,7 +761,19 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
     for (const n of dead) if (n.deadT > 180) removeNpc(n);
 
     for (const npc of npcs) {
-      if (npc.alive && !npc.freeze) { npc.panic = Math.max(0, npc.panic - dt); move(npc, dt); }
+      npc.carCool = Math.max(0, (npc.carCool || 0) - dt);
+      if (npc.slide) {          // odrzucone ciało sunie po ziemi
+        const p = npc.root.position, nx = p.x + npc.slide.x * dt, nz = p.z + npc.slide.z * dt, g = ground(nx, nz);
+        if (g !== null && Math.abs(g - p.y) < 0.5) { p.x = nx; p.z = nz; p.y = g; } else npc.slide.set(0, 0, 0);
+        npc.slide.multiplyScalar(Math.exp(-dt * 3));
+        if (npc.slide.lengthSq() < 0.01) npc.slide = null;
+      }
+      if (npc.pool > 0) {
+        npc.pool -= dt;
+        if (Math.random() < dt * 6) { const p = npc.root.position; splat(p.x + rnd(-0.3, 0.3), p.y, p.z + rnd(-0.3, 0.3), rnd(0.25, 0.5)); }
+      }
+      if (npc.knock > 0) npc.knock -= dt;
+      else if (npc.alive && !npc.freeze) { npc.panic = Math.max(0, npc.panic - dt); move(npc, dt); }
       animate(npc, dt);
       if (npc.kind === 'woman' && npc.alive && ac && started) {
         if (!npc.panner) npc.panner = panner(npc.root.position, 3);
@@ -741,6 +792,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted }) {
 
   return {
     start() { audioStart(); started = true; root.classList.remove('hidden'); updateHud(); },
+    setDriving(b) { driving = b; trigger = false; aiming = false; },
+    vehicle: { npcs, hitByCar, ac: () => ac, master: () => master, noise: () => noise(), burst: (...a) => ac && burst(...a) },
     update, reload, select, punch,
     press() { trigger = true; fire(); },
     release() { trigger = false; },

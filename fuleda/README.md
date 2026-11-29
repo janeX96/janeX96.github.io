@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `car.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -54,3 +54,14 @@ kwestie Basi czyta systemowa synteza mowy (kobiecy polski głos, jeśli jest w s
 
 Wagi kości zapisane w bajtach sumowały się czasem do 254 lub 256 zamiast 255; przy kościach w układzie świata dawało to
 przesunięcia o kilka cm i „kolce” na szyi. `app.js` wyrównuje sumy przy wczytaniu, a `export_web.py` zapisuje już poprawne wagi.
+
+## Samochód (car.js)
+
+Czerwony samochód stoi niedaleko startu. **E** wsiada/wysiada (trzeba stać przy aucie), widok zza kierownicy, mysz rozgląda się po kabinie.
+W/S gaz i hamulec/wsteczny, A/D skręt, **Spacja** ręczny (tył traci przyczepność, auto wpada w poślizg), **H** klakson.
+Dźwięk silnika zależy od obrotów i biegu, przy poślizgu piszczą opony. Na telefonie: przycisk 🚗 przy aucie, joystick = gaz i skręt,
+↑ = ręczny, czerwony przycisk = klakson.
+Potrącenia (tylko fikcyjne postacie): do 14 km/h przewraca (postać wstaje po ok. 3,5 s), 14–29 km/h zabija i zostawia plamę krwi,
+od 29 km/h urywa kończyny: im szybciej, tym więcej (od ok. 50 km/h wszystkie i głowę). Postacie z nagrania nie są kolizją.
+Licznik u góry pokazuje wszystkich zabitych i osobno Basię.
+Skok zachowuje pęd: puszczenie W w powietrzu nie zatrzymuje postaci.

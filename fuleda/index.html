@@ -36,6 +36,7 @@
   #tReload{right:222px;bottom:34px;width:54px;height:54px}
   #tAim{right:28px;bottom:118px;width:56px;height:56px;font-size:24px}
   #tSwap{right:28px;top:64px;width:56px;height:56px}
+  #tCar{right:100px;top:64px;width:56px;height:56px;font-size:26px}
   body.touch #fpsAmmo{bottom:auto;top:10px;right:18px}
   body.touch #fpsList{bottom:auto;top:10px;right:auto;left:18px;text-align:left}
   body.touch #fpsKills{top:10px;right:auto;left:50%;transform:translateX(-50%)}
@@ -47,7 +48,7 @@
 <body>
 <div id="start">
   <h1>Akcja na Fuledzie</h1>
-  <div>Chodzenie: <b>W A S D</b> lub strzałki, <b>Shift</b> szybciej. Rozglądanie: mysz. <b>Spacja</b> skok (na przeszkody do ok. 1 m), <b>Esc</b> zwalnia mysz. Nagranie sceny: mały pasek na dole.<br>
+  <div>Chodzenie: <b>W A S D</b> lub strzałki, <b>Shift</b> szybciej. Rozglądanie: mysz. <b>Spacja</b> skok (na przeszkody do ok. 1 m), <b>E</b> wsiada / wysiada z samochodu (jazda W A S D, <b>Spacja</b> ręczny i drift, <b>H</b> klakson). <b>Esc</b> zwalnia mysz. Nagranie sceny: mały pasek na dole.<br>
   Broń: <b>lewy przycisk myszy</b> strzał (M4 seria przy przytrzymaniu), <b>prawy</b> celowanie, <b>R</b> przeładowanie, <b>1 2 3 4</b> lub kółko zmiana broni (4 = snajperka z lunetą). Celem są tylko fikcyjne postacie (Basia i przechodnie).<br>
   Na telefonie (poziomo): lewa połowa ekranu to joystick (pojawia się pod palcem), prawa to rozglądanie; czerwony przycisk strzela i przy przeciąganiu obraca kamerę.</div>
   <button id="go" disabled>Wczytywanie…</button>
@@ -68,6 +69,7 @@
   <button class="tb" id="tReload" aria-label="Przeładuj">R</button>
   <button class="tb" id="tSwap" aria-label="Zmień broń"><svg width="28" height="32" viewBox="0 0 30 34" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 30V5M3 11l6-6 6 6M21 4v25M15 23l6 6 6-6"/></svg></button>
   <button class="tb" id="tAim" aria-label="Celowanie">◎</button>
+  <button class="tb" id="tCar" aria-label="Wsiądź / wysiądź" style="display:none">🚗</button>
 </div>
 <div id="rotate">Obróć telefon poziomo, aby grać.</div>
 <script type="module" src="app.js"></script>

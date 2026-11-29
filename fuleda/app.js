@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createFps } from './fps.js';
+import { createCar } from './car.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 
@@ -193,7 +194,7 @@ async function main() {
     if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) return null;
     const t = tops[iy * W.w + ix]; return isNaN(t) ? null : t;
   };
-  let vy = 0, onGround = true;
+  let vy = 0, onGround = true, hvx = 0, hvz = 0;
   const pos = new THREE.Vector3(9.4, 0, -0.4);
   let feet = ground(pos.x, pos.z) ?? 0;
   let yaw = 0.14, pitch = -0.1;
@@ -210,13 +211,19 @@ async function main() {
     let fw = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - joy.y;
     let st = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x;
     const mag = Math.min(1, Math.hypot(fw, st));
+    let wx = 0, wz = 0;                    // zamierzona prędkość (m/s)
     if (mag > 0.05) {
       const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(joy.x, joy.y) > 0.95;
-      const speed = (run ? 5 : 2.2) * dt * mag / Math.hypot(fw, st);
-      const dx = (-Math.sin(yaw) * fw + Math.cos(yaw) * st) * speed;
-      const dz = (-Math.cos(yaw) * fw - Math.sin(yaw) * st) * speed;
-      if (canStand(pos.x + dx, pos.z)) pos.x += dx;
-      if (canStand(pos.x, pos.z + dz)) pos.z += dz;
+      const speed = (run ? 5 : 2.2) * mag / Math.hypot(fw, st);
+      wx = (-Math.sin(yaw) * fw + Math.cos(yaw) * st) * speed;
+      wz = (-Math.cos(yaw) * fw - Math.sin(yaw) * st) * speed;
+    }
+    // na ziemi prędkość = sterowanie; w powietrzu zostaje pęd z wybicia (tylko lekka korekta)
+    if (onGround) { hvx = wx; hvz = wz; }
+    else { const k = Math.min(1, dt * 1.2); hvx += (wx - hvx) * k * 0.35; hvz += (wz - hvz) * k * 0.35; }
+    if (hvx || hvz) {
+      if (canStand(pos.x + hvx * dt, pos.z)) pos.x += hvx * dt; else hvx = 0;
+      if (canStand(pos.x, pos.z + hvz * dt)) pos.z += hvz * dt; else hvz = 0;
     }
     const h = surface(pos.x, pos.z) ?? feet;
     if (onGround && h < feet - 0.35) { onGround = false; vy = 0; }        // zejście z przeszkody: spadanie
@@ -249,6 +256,20 @@ async function main() {
 
   // ---- strzelanie (fikcyjne postacie)
   const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE });
+  pose(0);
+  const car = createCar({ scene, ground, walk: W, fps, start: pos.clone(), avoid: group.clone() });
+  let touchHand = false, touchHorn = false;
+  const carInput = () => ({
+    throttle: Math.max(-1, Math.min(1, (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - joy.y)),
+    steer: Math.max(-1, Math.min(1, (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x)),
+    hand: keys.has('Space') || touchHand, horn: keys.has('KeyH') || touchHorn,
+  });
+  function toggleCar() {
+    if (car.driving) {
+      const p = car.exit(); pos.set(p.x, 0, p.z); feet = surface(p.x, p.z) ?? 0; vy = 0; onGround = true; hvx = hvz = 0;
+      yaw = car.heading + Math.PI + yaw;
+    } else if (car.near(pos)) { car.enter(); yaw = 0; pitch = -0.08; keys.clear(); }
+  }
 
   // ---- sterowanie
   const canvas = renderer.domElement;
@@ -278,7 +299,8 @@ async function main() {
   btn('tReload', () => fps.reload());
   btn('tSwap', () => fps.cycle(1));
   btn('tAim', () => fps.toggleAim());
-  btn('tJump', () => jump());
+  btn('tJump', () => { if (car.driving) touchHand = true; else jump(); }, () => { touchHand = false; });
+  btn('tCar', () => toggleCar());
   // Każdy palec śledzony osobno (multitouch): ruch lewą ręką, rozglądanie prawą, strzał nie przerywa obracania.
   const TOUCH_K = 0.0055;
   const lookFinger = (el, onDown, onUp) => {
@@ -296,7 +318,7 @@ async function main() {
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   };
   lookFinger($('lookZone'));
-  lookFinger($('tFire'), () => fps.press(), () => fps.release());     // przytrzymany strzał też obraca kamerę
+  lookFinger($('tFire'), () => { if (car.driving) touchHorn = true; else fps.press(); }, () => { touchHorn = false; fps.release(); });   // przytrzymany strzał też obraca kamerę; w aucie klakson
   btn('tFire2', () => fps.press(), () => fps.release());
   {   // pływający joystick: pojawia się tam, gdzie dotkniesz lewej części ekranu
     const zone = $('moveZone'), pad = $('joy'), knob = $('knob'); let id = null, cx = 0, cy = 0;
@@ -339,7 +361,8 @@ async function main() {
   audio.onpause = () => $('play').textContent = '▶';
   addEventListener('keydown', e => {
     if (!$('start').classList.contains('hidden')) return;
-    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); return; }
+    if (e.code === 'KeyE') { if (!e.repeat) toggleCar(); return; }
+    if (e.code === 'Space') { e.preventDefault(); if (car.driving) keys.add('Space'); else if (!e.repeat) jump(); return; }
     if (e.code === 'KeyR') fps.reload();
     if (/^Digit[1-4]$/.test(e.code)) fps.select(+e.code[5] - 1);
     if (e.code.startsWith('Arrow')) e.preventDefault();
@@ -360,13 +383,19 @@ async function main() {
     const t = audio.currentTime;            // nagranie jest zegarem animacji
     pose(t);
     if (sound) sound.position.copy(group);
-    walk(dt);
+    const nearCar = car.update(dt, carInput(), car.driving ? null : camera.position);
+    if (car.driving) {        // widok zza kierownicy; mysz rozgląda się względem auta
+      yaw = Math.max(-2.2, Math.min(2.2, yaw));
+      camera.position.copy(car.eye());
+      camera.rotation.set(pitch, car.heading + Math.PI + yaw, 0);
+    } else walk(dt);
+    if (!fine) $('tCar').style.display = nearCar || car.driving ? '' : 'none';
     fps.update(dt);
     if (!seeking) $('seek').value = t;
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { pos, audio, jump, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
+  window.__dbg = { pos, audio, jump, car, toggleCar, keys, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';
