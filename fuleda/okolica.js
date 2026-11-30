@@ -216,8 +216,31 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
   }
 
   // ---- obiekty ze szkicu
-  sheds({ cx: -1.4, cy: 24.2, len: 11.9, wid: 3.3, rot: -0.12, doorSide: -1 });                       // komórki w ciągu (drzwi od drogi)
-  sheds({ cx: 43.3, cy: 44.0, len: 19, wid: 3.6, rot: 0.03, doorSide: -1 });                           // komórki przy domu szeregowym
+  sheds({ cx: -1.4, cy: 24.2, len: 11.9, wid: 3.3, rot: -0.12, doorSide: 1 });                        // komórki w ciągu (drzwi i okienka od jeziora)
+  sheds({ cx: 43.3, cy: 44.0, len: 19, wid: 3.6, rot: 0.03, doorSide: 1 });                            // komórki przy domu szeregowym (też od jeziora)
+  // tył głównego budynku (to mieszkania szeregowe): drzwi, okna w białych ramach, drewniane altanki-zadaszenia nad wejściami, ławki
+  { const Y = 16.52, units = [[-6.5, -2.0], [-2.0, 2.5], [2.5, 7.0], [7.0, 11.5]];
+    const face = (o, x, h) => { o.position.set(x, h, -(Y + 0.02)); o.rotation.y = Math.PI; scene.add(o); return o; };
+    const woodM = new THREE.MeshStandardMaterial({ map: plankTex, color: 0xb08a60, roughness: 0.85 });
+    for (const [a, b] of units) {
+      const c = (a + b) / 2, dx = c - 1.2, base = g(c, Y + 1);
+      face(new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.05), doorMat), dx, base + 1.05);
+      face(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.15), frameBrown), dx, base + 1.07).position.z += 0.005;
+      for (const wx of [c + 0.6, c + 1.7]) {
+        if (wx > b - 0.4) continue;
+        face(new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.1), rnd() < 0.4 ? winLit : winDark), wx, base + 1.6);
+        face(new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.26), frameWhite), wx, base + 1.6).position.z += 0.005;
+      }
+      // altanka: dwa słupki, belki i daszek z desek nad drzwiami
+      const grp = new THREE.Group(); grp.position.set(dx, base, -Y); scene.add(grp);
+      for (const px of [-1.0, 1.0]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.35, 0.1), woodM); post.position.set(px, 1.18, -1.3); post.castShadow = true; grp.add(post); statics.push(post); block.circle(dx + px, Y + 1.3, 0.12); }
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 1.6), woodM); roof.position.set(0, 2.45, -0.75); roof.rotation.x = -0.12; roof.castShadow = true; grp.add(roof); statics.push(roof);
+      for (const bz of [-0.3, -0.8, -1.3]) { const beam = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.08, 0.08), woodM); beam.position.set(0, 2.36 - (bz + 0.75) * 0.12, bz); grp.add(beam); }
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.38), woodM); bench.position.set(1.8, 0.45, -0.3); grp.add(bench);
+      for (const lx of [1.3, 2.3]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.32), woodM); leg.position.set(lx, 0.22, -0.3); grp.add(leg); }
+      block.circle(dx + 1.8, Y + 0.3, 0.3);
+      houses.push({ door: new THREE.Vector3(dx, base, -(Y + 0.05)), out: new THREE.Vector3(0, 0, -1) });
+    } }
   house({ cx: 46.2, cy: 21.2, len: 13.5, wid: 10, rot: -0.1, H: 5.4, roofC: 0x6a3a2a, mixed: true, autoFence: false });  // dom szeregowy drewniano-murowany
   fence([[34.6, 6.9], [32.9, 17.0], [39.4, 18.3]]); fence([[34.6, 6.9], [53, 8.4]]);                    // ogrodzenie ogródka przed nim
   fence([[5.2, 33.0], [-4.2, 46.3]]);                                                                   // płot (siatka) od sadu

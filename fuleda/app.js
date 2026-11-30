@@ -191,6 +191,69 @@ async function main() {
       mesh.geometry.attributes.position.needsUpdate = true; mesh.geometry.computeBoundingSphere(); mesh.geometry.computeBoundingBox();
     }
   }
+  // 1b) Więcej miejsca przed tarasem: studnia o 1,5 m, tablica i drzewo o 2 m dalej (w stronę drogi i budynku naprzeciw),
+  //     plac zabaw przeniesiony obok ogródka warzywnego (droga zostaje przed nim od strony jeziora).
+  function moveScene(re, [x0, x1, y0, y1, h0, h1], dx, dy) {
+    for (const mesh of envMeshes) {
+      if (!re.test(mesh.name)) continue;
+      const g = mesh.geometry, P = g.attributes.position.array, I = g.index.array, vs = new Set();
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+        const x = (P[a] + P[b] + P[c]) / 3, h = (P[a + 1] + P[b + 1] + P[c + 1]) / 3, y = -(P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+        if (x > x0 && x < x1 && y > y0 && y < y1 && h > h0 && h < h1) { vs.add(I[t]); vs.add(I[t + 1]); vs.add(I[t + 2]); }
+      }
+      if (!vs.size) continue;
+      for (const v of vs) { P[v * 3] += dx; P[v * 3 + 2] -= dy; }
+      g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); g.computeBoundingBox();
+    }
+    const rows = Math.round(dy / W.cell), cols = Math.round(dx / W.cell);
+    for (const [ix, iy] of freeRect(x0, x1, y0, y1)) { const j = (iy + rows) * W.w + ix + cols; if (j >= 0 && j < grid.length) grid[j] = -32768; }
+  }
+  { const away = (x, y, d) => { const vx = x - 12.7, vy = y - 12.5, L = Math.hypot(vx, vy); return [vx / L * d, vy / L * d]; };
+    moveScene(/^M_(concrete|mossconc)$/, [14.6, 16.8, 10.4, 12.4, -1, 1], ...away(15.7, 11.35, 1.5));                   // studnia
+    moveScene(/^M_(board_paper|metal|wood|door_brown)$/, [18.3, 19.9, 6.1, 6.9, -1, 2.6], ...away(19.05, 6.5, 2));      // tablica
+    moveScene(/^M_bark$/, [18.4, 20.6, 9.6, 11.6, -1, 6], ...away(19.5, 10.5, 2));                                       // drzewo: pień
+    moveScene(/^M_hedge2$/, [15.2, 23.6, 7.5, 15.5, 2.3, 9], ...away(19.5, 10.5, 2));                                    //        korona
+    moveScene(/^M_(bark|spruce)$/, [14.6, 19.8, 22.8, 28.3, -1, 13], 4.5, 0);                                         // świerk z miejsca na plac zabaw
+    moveScene(/^M_(swingmetal|carblack|slideblue|metal|wood|door_brown)$/, [15.8, 20.0, 14.7, 19.4, -1, 4], 0, 8.5);     // plac zabaw
+  }
+
+  // 1c) Schodki do wejścia: bez poręczy, ganek i stopnie dostępne
+  {
+    const R = [-2.0, 7.7, 4.8, 9.4];
+    for (const mesh of envMeshes) {
+      if (mesh.name !== 'M_metal') continue;
+      const g = mesh.geometry, P = g.attributes.position.array, I = g.index.array, keep = [];
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+        const x = (P[a] + P[b] + P[c]) / 3, h = (P[a + 1] + P[b + 1] + P[c + 1]) / 3, y = -(P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+        if (x > R[0] && x < R[1] && y > R[2] && y < R[3] && h > 0.05 && h < 2.3) continue;
+        keep.push(I[t], I[t + 1], I[t + 2]);
+      }
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1)); g.computeBoundingSphere();
+    }
+    // wysokość stopni i ganku z ich geometrii
+    const top = new Map(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const mesh of envMeshes) {
+      if (!/^M_(deck|stairtile)$/.test(mesh.name)) continue;
+      const P = mesh.geometry.attributes.position.array, I = mesh.geometry.index.array;
+      for (let t = 0; t < I.length; t += 3) {
+        a.fromArray(P, I[t] * 3); b.fromArray(P, I[t + 1] * 3); c.fromArray(P, I[t + 2] * 3);
+        const n = Math.min(60, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), a.distanceTo(c)) / 0.1));
+        for (let u = 0; u <= n; u++) for (let v = 0; u + v <= n; v++) {
+          const fu = u / n, fv = v / n, fw = 1 - fu - fv;
+          const x = a.x * fw + b.x * fu + c.x * fv, h = a.y * fw + b.y * fu + c.y * fv, y = -(a.z * fw + b.z * fu + c.z * fv);
+          const [ix, iy] = cellOf(x, y), k = iy * W.w + ix;
+          if (!(top.get(k) >= h)) top.set(k, h);
+        }
+      }
+    }
+    for (const [k, h] of top) {
+      const ix = k % W.w, iy = (k - ix) / W.w, x = W.x0 + (ix + 0.5) * W.cell, y = W.y0 + (iy + 0.5) * W.cell;
+      if (x > R[0] && x < R[1] && y > R[2] && y < 6.45 && grid[k] === -32768) grid[k] = Math.round(h * 1000);
+    }
+  }
+
   // 2) Zaparkowany Golf: jego trójkąty wycinamy z otoczenia i robimy z nich samochód do jazdy.
   const golf = (() => {
     const BX0 = 15.55, BX1 = 17.65, BZ0 = -2.05, BZ1 = 2.45;
@@ -332,7 +395,21 @@ async function main() {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < W.w && j < W.h) grid[j * W.w + i] = v;
   };
   window.__carved = carveScene(envMeshes);
-  const mieszkanie = buildMieszkanie({ scene, setCells: (x0, x1, y0, y1, h) => cellSet(x0, x1, y0, y1, Math.round(h * 1000)), blockCells: (x0, x1, y0, y1) => cellSet(x0, x1, y0, y1, -32768) });
+  const managed = new Set();      // komórki ustawione przez mieszkanie (reszta wnętrza domu jest zamknięta)
+  const cellIdx = (x, y) => { const i = Math.floor((x - W.x0) / W.cell), j = Math.floor((y - W.y0) / W.cell); return j * W.w + i; };
+  const mieszkanie = buildMieszkanie({ scene,
+    setCells: (x0, x1, y0, y1, h) => { cellSet(x0, x1, y0, y1, Math.round(h * 1000)); managed.add(cellIdx(x0, y0)); },
+    blockCells: (x0, x1, y0, y1) => cellSet(x0, x1, y0, y1, -32768) });
+  // Wnętrze domu ze sceny nie ma pomieszczeń (to bryła), więc poza wnęką wejścia i mieszkaniem jest zamknięte:
+  // ani gracz, ani postacie nie wejdą w ściany.
+  for (let x = -6.6; x < 11.7; x += W.cell) for (let y = 6.4; y < 16.5; y += W.cell) {
+    const i = cellIdx(x + 0.01, y + 0.01);
+    if (managed.has(i)) continue;
+    if (x > 5.05 && x < 7.85 && y < 8.6) continue;                       // wnęka wejścia
+    grid[i] = -32768;
+  }
+  { const k = (x, y) => cellIdx(x, y);
+    mieszkanie.doors.init((x, y) => grid[k(x, y)], (x, y, v) => { grid[k(x, y)] = v; }); }
   const EYE = 1.65, R = 0.18;
   // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.
   const tops = new Float32Array(W.w * W.h).fill(NaN);
@@ -445,6 +522,14 @@ async function main() {
     steer: Math.max(-1, Math.min(1, (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x)),
     hand: keys.has('Space') || touchHand, horn: keys.has('KeyH') || touchHorn,
   });
+  function interact() {
+    if (car.driving || car.near(pos)) { toggleCar(); return; }
+    const d = mieszkanie.doors.nearest(pos.x, -pos.z, feet);
+    if (d) mieszkanie.doors.toggle(d);
+  }
+  const useHint = document.createElement('div');
+  useHint.style.cssText = 'position:fixed;left:50%;top:58%;transform:translateX(-50%);font:bold 16px system-ui,sans-serif;color:#f1e9d2;text-shadow:0 1px 3px #000;pointer-events:none;display:none';
+  document.body.appendChild(useHint);
   function toggleCar() {
     if (car.driving) {
       const p = car.exit(); pos.set(p.x, 0, p.z); feet = surface(p.x, p.z) ?? 0; vy = 0; onGround = true; hvx = hvz = 0;
@@ -482,7 +567,7 @@ async function main() {
   btn('tSwap', () => { if (car.driving) car.toggleView(); else fps.cycle(1); });
   btn('tAim', () => fps.toggleAim());
   btn('tJump', () => { if (car.driving) touchHand = true; else jump(); }, () => { touchHand = false; });
-  btn('tCar', () => toggleCar());
+  btn('tCar', () => interact());
   // Każdy palec śledzony osobno (multitouch): ruch lewą ręką, rozglądanie prawą, strzał nie przerywa obracania.
   const TOUCH_K = 0.0055;
   const lookFinger = (el, onDown, onUp) => {
@@ -543,7 +628,7 @@ async function main() {
   audio.onpause = () => $('play').textContent = '▶';
   addEventListener('keydown', e => {
     if (!$('start').classList.contains('hidden')) return;
-    if (e.code === 'KeyE') { if (!e.repeat) toggleCar(); return; }
+    if (e.code === 'KeyE') { if (!e.repeat) interact(); return; }
     if (e.code === 'KeyZ') { if (!e.repeat && car.driving) car.toggleView(); return; }
     if (e.code === 'Space') { e.preventDefault(); if (car.driving) keys.add('Space'); else if (!e.repeat) jump(); return; }
     if (e.code === 'KeyR') fps.reload();
@@ -581,7 +666,16 @@ async function main() {
         camera.rotation.set(pitch, car.heading + Math.PI + yaw, 0);
       }
     } else walk(dt);
-    if (!fine) $('tCar').style.display = nearCar || car.driving ? '' : 'none';
+    // drzwi: animacja, postacie same otwierają zamknięte drzwi na swojej drodze, podpowiedź E
+    mieszkanie.doors.update(dt);
+    for (const n of fps.vehicle.npcs) {
+      if (!n.alive || !n.route) continue;
+      const d = mieszkanie.doors.nearest(n.root.position.x, -n.root.position.z, n.root.position.y, 1.2);
+      if (d && !d.open) mieszkanie.doors.toggle(d);
+    }
+    { const d = !car.driving && !nearCar ? mieszkanie.doors.nearest(pos.x, -pos.z, feet) : null;
+      useHint.style.display = d ? '' : 'none';
+      if (d) useHint.textContent = `${fine ? 'E' : '✋'} – ${d.open ? 'zamknij' : 'otwórz'} drzwi`; }
     fps.update(dt);
     okolica.updateBalls(dt, car.driving ? null : new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz }, car);
     if (!seeking) $('seek').value = t;

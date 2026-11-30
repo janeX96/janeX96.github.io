@@ -9,6 +9,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NPC_COUNT = 4;        // ilu przechodniów naraz
 const MIN_H = -0.1;         // poniżej tej wysokości jest woda
 
+const APT_ROUTE = [[6.4, 4.6], [6.4, 7.0], [6.3, 7.7], [5.3, 7.7], [4.5, 7.7], [4.5, 8.3], [4.5, 10.7], [5.4, 11.3], [7.6, 11.4], [9.3, 11.6]];   // wejście do mieszkania (x, y Blendera)
 const PHRASES = ['Basia też idzie?', 'Ładnie?', 'Ale ci zajebię!', 'Dzień dobry!', 'Pan idzie?'];
 
 export function createFps({ scene, camera, ground, walk: W, statics, muted, shootables = [], area = null }) {
@@ -217,7 +218,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   const okH = h => h !== null && h > MIN_H;
   function goodSpot(x, z) {
     const h = ground(x, z);
-    if (!okH(h)) return false;
+    if (!okH(h) || h > 0.8) return false;                 // tylko na zewnątrz (mieszkanie i wnęka są wyżej)
     for (const [dx, dz] of [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]]) {
       const g = ground(x + dx, z + dz);
       if (!okH(g) || Math.abs(g - h) > 0.3) return false;
@@ -256,9 +257,26 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
 
   function move(npc, dt) {
     const s = npc.s, p = npc.root.position, woman = npc.kind === 'woman';
-    const speed = npc.rolling ? 0.7 : npc.prone ? (woman ? 0.9 : 0.45) : woman ? 6.2 : npc.panic > 0 ? 4.2 : s.walk;
+    const speed = npc.rolling ? 0.7 : npc.prone ? (woman ? 0.9 : 0.45) : npc.route ? (woman ? 2.6 : s.walk) : woman ? 6.2 : npc.panic > 0 ? 4.2 : s.walk;
     if (npc.rolling && (npc.rollT += dt) > 60) { die(npc, V(0, -1, 0)); return; }   // bez rąk i nóg: turla się najwyżej minutę
-    if (!npc.target || Math.hypot(npc.target.x - p.x, npc.target.z - p.z) < 0.8 || npc.stuck > 0.5) {
+    // wizyta w mieszkaniu: trasa przez schodki, wnękę, drzwi, przedsionek i schody (tam i z powrotem)
+    if (npc.route) {
+      if (npc.wait > 0) { npc.wait -= dt; npc.root.rotation.y = npc.heading; return; }
+      const wp = npc.route[0];
+      if (Math.hypot(wp.x - p.x, wp.z - p.z) < 0.3) {
+        npc.route.shift();
+        if (!npc.route.length) {
+          if (npc.inside) { npc.route = null; npc.inside = false; npc.target = null; }
+          else { npc.inside = true; npc.wait = rnd(4, 10); npc.route = APT_ROUTE.slice().reverse().map(([x, y]) => V(x, 0, -y)); }
+          return;
+        }
+      }
+      npc.target = npc.route ? npc.route[0] : null;
+    } else if (!npc.prone && npc.alive && !npc.panic && Math.random() < dt * (npc.kind === 'woman' ? 0.02 : 0.012) && Math.hypot(p.x - 6.5, -p.z - 4.6) < 18) {
+      npc.route = APT_ROUTE.map(([x, y]) => V(x, 0, -y)); npc.inside = false; npc.stuck = 0;     // czasem idzie do mieszkania
+    }
+    if (npc.route && npc.stuck > 2) { npc.route = null; npc.inside = false; npc.target = null; }
+    if (!npc.route && (!npc.target || Math.hypot(npc.target.x - p.x, npc.target.z - p.z) < 0.8 || npc.stuck > 0.5)) {
       npc.stuck = 0;
       if (woman) npc.target = randomSpot();
       else if (npc.panic > 0) {
@@ -269,13 +287,15 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     if (npc.target) {
       const want = Math.atan2(npc.target.x - p.x, npc.target.z - p.z);
       let d = ((want - npc.heading) % TAU + TAU * 1.5) % TAU - Math.PI;
-      const turn = (woman ? 7 : 4) * dt;
+      const turn = (woman || npc.route ? 7 : 4) * dt;
       npc.heading += Math.max(-turn, Math.min(turn, d));
     }
     const mh = npc.rolling ? npc.heading + Math.PI / 2 : npc.heading;     // turlanie: ruch w bok, wzdłuż osi ciała
     const sx = Math.sin(mh), sz = Math.cos(mh), st = speed * dt;
     const h0 = ground(p.x, p.z) ?? p.y, h1 = ground(p.x + sx * st, p.z + sz * st), hl = ground(p.x + sx * 0.4, p.z + sz * 0.4);
-    if (okH(h1) && okH(hl) && Math.abs(h1 - h0) < 0.45 && Math.abs(hl - h0) < 0.6) {
+    // szerokość ciała: punkty z boku przed postacią też muszą być wolne (inaczej ramiona wchodzą w ściany)
+    const wide = npc.route ? 0.0 : 0.24, hs1 = ground(p.x + sx * 0.3 + sz * wide, p.z + sz * 0.3 - sx * wide), hs2 = ground(p.x + sx * 0.3 - sz * wide, p.z + sz * 0.3 + sx * wide);
+    if (okH(h1) && okH(hl) && okH(hs1) && okH(hs2) && Math.abs(h1 - h0) < 0.45 && Math.abs(hl - h0) < 0.6) {
       p.x += sx * st; p.z += sz * st; npc.dist += st; npc.stuck = Math.max(0, npc.stuck - dt);
       if (npc.rolling) npc.roll -= st / (s.d / 2 + 0.04);
     } else { npc.stuck += dt; npc.heading += 2.5 * dt; }
@@ -968,15 +988,24 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     scene.add(o);
     grenades.push({ o, v: dir.multiplyScalar(15).add(V(0, 2.5, 0)), w: V(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)), fuse: 2.5 });
   }
+  const gRay = new THREE.Raycaster(); let gBlock = null;
+  const grenadeBlockers = () => gBlock ??= statics.filter(m => !/grass|road|terrain|gravel|water/i.test(m.name || '') && ((m.geometry.index?.count ?? m.geometry.attributes.position.count) < 300000));
   function updateGrenades(dt) {
     for (let i = grenades.length - 1; i >= 0; i--) {
       const gr = grenades[i], p = gr.o.position, v = gr.v;
       v.y -= 9.8 * dt;
-      const nx = p.x + v.x * dt, nz = p.z + v.z * dt;
-      const gx = ground(nx, p.z), gz = ground(p.x, nz);
-      if (gx === null && p.y < (ground(p.x, p.z) ?? 0) + 2.5) { v.x *= -0.45; sndBounce(p); } else p.x = nx;
-      if (gz === null && p.y < (ground(p.x, p.z) ?? 0) + 2.5) { v.z *= -0.45; sndBounce(p); } else p.z = nz;
-      p.y += v.y * dt;
+      const sp = v.length() * dt;
+      if (sp > 1e-4) {
+        gRay.set(p, v.clone().normalize()); gRay.far = sp + 0.07;
+        const hit = gRay.intersectObjects(grenadeBlockers(), false)[0];
+        if (hit && hit.face) {
+          const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+          if (n.dot(v) > 0) n.negate();
+          v.addScaledVector(n, -2 * v.dot(n)).multiplyScalar(0.45);         // odbicie z utratą energii
+          p.copy(hit.point).addScaledVector(n, 0.07); gr.w.multiplyScalar(0.6);
+          if (sp > 0.02) sndBounce(p);
+        } else p.addScaledVector(v, dt);
+      }
       const gy = (ground(p.x, p.z) ?? -50) + 0.05;
       if (p.y < gy) {
         p.y = gy;

@@ -130,3 +130,13 @@ niska lodówka, kredens przeszklony, drewniany słupek, stół z 4 krzesłami, f
 półki pod skosem, telewizor, stolik, kanapa morska, wąska szafa, szafki na podeście, łazienka (prysznic z zasłonką, umywalka
 z lustrem, sedes), sypialnia (dwa łóżka, stolik na kółkach, szafa z półkami). Przez drzwi przeszklone wychodzi się na taras.
 Pod skosami kamera obniża się jak przy schylaniu. Geometria sceny leżąca wewnątrz mieszkania jest przy wczytaniu wycinana.
+
+## Drzwi, wejście, otoczenie tarasu
+
+**E** (na telefonie ✋ w prawym górnym rogu) otwiera i zamyka drzwi w zasięgu ok. 1,7 m, a przy aucie wsiada/wysiada.
+Drzwi: wejściowe z wnęki do przedsionka, do przedsionka (schody), łazienka i sypialnia (przesuwne), taras (przeszklone).
+Zamknięte blokują przejście; przechodnie i Basia sami otwierają drzwi na swojej drodze.
+Schodki i ganek przed wejściem są bez poręczy i dostępne. Wnętrze mieszkania pasuje do prawdziwej lukarny (okna w tym samym miejscu).
+Przed tarasem jest więcej miejsca: studnia odsunięta o 1,5 m, tablica i drzewo o 2 m; plac zabaw stoi przy ogródku warzywnym,
+a droga biegnie przed nim od strony jeziora. Komórki mają drzwi i okienka od strony jeziora. Tył głównego budynku
+(mieszkania szeregowe) ma drzwi, okna i drewniane altanki nad wejściami z ławkami.
