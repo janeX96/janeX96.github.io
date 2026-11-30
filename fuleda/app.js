@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
+import { buildMieszkanie, carveScene } from './mieszkanie.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 
@@ -267,36 +268,12 @@ async function main() {
       rear: gl.isEmpty() ? -1.3 : gl.min.z + 0.1, tailY: info.tail.isEmpty() ? 0.8 : (info.tail.min.y + info.tail.max.y) / 2,
       paint: red ? red.mesh.material.color.getHex() : 0x7a1f1f };
   })();
-  // 3) Szutrowa droga dookoła zabudowań (od drogi przy domie: zachód, tył, wschód).
+  // 3) Tekstura szutru (drogi rysuje okolica.js według szkicu)
   {
-    const pts = [], R = 5, add = (x, by) => pts.push([x, by]);
-    const line = (a, b) => { const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5); for (let i = 0; i < n; i++) add(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n); };
-    const arc = (cx, cy, a0, a1) => { const n = 24; for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * i / n; add(cx + Math.cos(a) * R, cy + Math.sin(a) * R); } };
-    const XW = -10, XE = 21.6, YB = 28, YF = 3.6;
-    line([XW, YF], [XW, YB - R]); arc(XW + R, YB - R, Math.PI, Math.PI / 2); line([XW + R, YB], [XE - R, YB]);
-    arc(XE - R, YB - R, Math.PI / 2, 0); line([XE, YB - R], [XE, YF]); add(XE, YF);
     const cv = document.createElement('canvas'); cv.width = cv.height = 128;
     { const c = cv.getContext('2d'); c.fillStyle = '#6f675b'; c.fillRect(0, 0, 128, 128);
       for (let i = 0; i < 2600; i++) { const v = 70 + Math.random() * 90 | 0; c.fillStyle = `rgb(${v + 10},${v + 4},${v - 8})`; const s = Math.random() * 2.6 + 0.6; c.fillRect(Math.random() * 128, Math.random() * 128, s, s); } }
     const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.colorSpace = THREE.SRGBColorSpace; gravelTex = tex;
-    const P = [], UV = [], IDX = [], HW = 1.7;
-    let dist = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-      let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-      if (i) dist += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-      for (const s of [-1, 1]) {
-        const x = pts[i][0] - dy * HW * s, by = pts[i][1] + dx * HW * s, z = -by;
-        const h = Math.max(ground(x, z) ?? -1, ground(pts[i][0], -pts[i][1]) ?? 0);
-        P.push(x, h + 0.03, z); UV.push(s < 0 ? 0 : 1.2, dist / 3);
-      }
-      if (i) { const k = i * 2; IDX.push(k - 2, k - 1, k, k - 1, k + 1, k); }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
-    geo.setIndex(IDX); geo.computeVertexNormals();
-    const road = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }));
-    road.receiveShadow = true; scene.add(road);
   }
 
   // 4) Większa mapa: nowa siatka chodzenia (teren sceny + płaski grunt dookoła) i okolica ze zdjęcia satelitarnego.
@@ -349,6 +326,13 @@ async function main() {
       circle(cx, cy, r) { for (let x = cx - r; x <= cx + r; x += W.cell / 2) for (let y = cy - r; y <= cy + r; y += W.cell / 2) if (Math.hypot(x - cx, y - cy) <= r) blockSet(x, y); },
     },
   });
+  // 5) Mieszkanie na piętrze: przedsionek, schody, poddasze (siatka chodzenia dostaje wysokość piętra)
+  const cellSet = (x0, x1, y0, y1, v) => {
+    const i0 = Math.floor((x0 - W.x0) / W.cell), i1 = Math.floor((x1 - W.x0) / W.cell), j0 = Math.floor((y0 - W.y0) / W.cell), j1 = Math.floor((y1 - W.y0) / W.cell);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < W.w && j < W.h) grid[j * W.w + i] = v;
+  };
+  window.__carved = carveScene(envMeshes);
+  const mieszkanie = buildMieszkanie({ scene, setCells: (x0, x1, y0, y1, h) => cellSet(x0, x1, y0, y1, Math.round(h * 1000)), blockCells: (x0, x1, y0, y1) => cellSet(x0, x1, y0, y1, -32768) });
   const EYE = 1.65, R = 0.18;
   // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.
   const tops = new Float32Array(W.w * W.h).fill(NaN);
@@ -380,7 +364,7 @@ async function main() {
     }
     for (let i = 0; i < N; i++) if (grid[i] === -32768 && !hiF[i] && lo[i] > -1e8) tops[i] = lo[i];
   }
-  statics.push(...okolica.statics);    // budynki i drzewa okolicy zatrzymują pociski (dopiero po liczeniu szczytów przeszkód)
+  statics.push(...okolica.statics, ...mieszkanie.statics);    // budynki i drzewa okolicy zatrzymują pociski (dopiero po liczeniu szczytów przeszkód)
   const surface = (x, z) => {        // wysokość, na której można stanąć (grunt albo szczyt niskiej przeszkody)
     const g = ground(x, z); if (g !== null) return g;
     const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
@@ -425,7 +409,8 @@ async function main() {
       vy -= 9.8 * dt; feet += vy * dt;
       if (feet <= h) { feet = h; vy = 0; onGround = true; }
     }
-    camera.position.set(pos.x, feet + EYE, pos.z);
+    // pod skosami poddasza oczy schodzą niżej (jak przy schylaniu się)
+    camera.position.set(pos.x, feet + Math.max(0.9, Math.min(EYE, mieszkanie.ceilAt(pos.x, -pos.z) - feet - 0.15)), pos.z);
     camera.rotation.set(pitch + fps.punch.x, yaw + fps.punch.y, 0);   // odrzut nie zmienia celu na stałe
   }
 
@@ -475,7 +460,8 @@ async function main() {
     $('start').classList.add('hidden'); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock();
     if (!fine) {     // telefon: pełny ekran i orientacja pozioma (gdzie przeglądarka na to pozwala)
       document.body.classList.add('touch');
-      document.documentElement.requestFullscreen?.().then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+      // iPhone (Safari) nie ma pełnego ekranu dla stron: wtedy po prostu gramy w oknie
+      try { const fs = document.documentElement.requestFullscreen?.(); if (fs && fs.then) fs.then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } catch {}
     }
   };
   canvas.addEventListener('click', lock);
@@ -602,7 +588,7 @@ async function main() {
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { pos, audio, jump, car, toggleCar, keys, okolica, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
+  window.__dbg = { pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';

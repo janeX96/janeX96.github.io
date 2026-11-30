@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `car.js`, `okolica.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -113,3 +113,20 @@ i ścian, toczy się i wybucha po 2,5 s: ognista kula, iskry, dym, błysk świat
 Obrażenia (tylko fikcyjne postacie): do 3 m śmierć i urwane 3–5 części ciała, 3–6 m urwane 1–2 kończyny i przewrócenie,
 6–10 m przewrócenie i obrażenie jak strzał w tułów (postać potem wstaje; jeśli była już ranna, ginie). Fala odrzuca ciała,
 oderwane części, dekoracje (butelki i doniczki pękają) i piłki.
+
+## Okolica według szkicu (map2) i mieszkanie na piętrze (mieszkanie.js)
+
+Najbliższe otoczenie jest ustawione według szkicu Janka: druga droga za domem (od północy, obok placu zabaw), droga łukiem
+w stronę domu szeregowego i dalej, droga przez furtkę na posesję z domem-altaną. Ciąg komórek gospodarczych (murowane boksy,
+drzwi co kilka metrów, małe okienka, dach z papy) za domem i drugi przy domu szeregowym. Dom szeregowy drewniano-murowany
+z ogródkiem za płotem z siatki, dom w kształcie altany (sześciokąt, okna dookoła) za płotem z furtką, ogródek warzywny
+z głazami, sad jabłonek w rzędach i pusty trawnik za nim. Domy dalszej okolicy są drewniane albo otynkowane, z płotem
+od strony drogi i zielenią dookoła (bez blokowych osiedli).
+
+Mieszkanie: lewe drzwi we wnęce wejściowej, przedsionek ok. 1,5 m, drugie drzwi, jasne drewniane schody na piętro.
+Poddasze z białymi ścianami i sufitem, skosy (od drogi nad aneksem kuchennym, z tyłu w łazience i sypialni), ciemne belki,
+przybudówka z potrójnym oknem PCV na drogę i wyższym sufitem, panele z jasnego drewna. Meble według szkicu: aneks z blatem,
+niska lodówka, kredens przeszklony, drewniany słupek, stół z 4 krzesłami, filar komina od podłogi do sufitu, kanapa narożna,
+półki pod skosem, telewizor, stolik, kanapa morska, wąska szafa, szafki na podeście, łazienka (prysznic z zasłonką, umywalka
+z lustrem, sedes), sypialnia (dwa łóżka, stolik na kółkach, szafa z półkami). Przez drzwi przeszklone wychodzi się na taras.
+Pod skosami kamera obniża się jak przy schylaniu. Geometria sceny leżąca wewnątrz mieszkania jest przy wczytaniu wycinana.

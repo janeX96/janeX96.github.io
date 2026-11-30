@@ -1,13 +1,18 @@
-// Okolica wokół sceny, odtworzona z grubsza ze zdjęcia satelitarnego (piksele zdjęcia -> metry sceny).
-// Budynki, drogi szutrowe, drzewa i żywopłoty, pole, ozdoby (donice, widły, konewki, butelki, puszki) i piłki z fizyką.
+// Okolica wokół sceny. Najbliższe otoczenie według szkicu Janka (map2): druga droga, komórki gospodarcze w ciągu, dom-altana
+// za płotem z furtką, ogródek warzywny z głazami, dom szeregowy drewniano-murowany z ogródkiem, sad jabłonek w rzędach i pusty
+// trawnik za nim. Dalsza okolica z grubsza ze zdjęcia satelitarnego. Domy drewniane albo odnowione i otynkowane, dużo zieleni,
+// od strony drogi płoty z siatki. Do tego pole, ozdoby (donice, widły, konewki, butelki, puszki) i piłki z fizyką.
 import * as THREE from 'three';
 
-const S = 0.14;                                                   // metry na piksel zdjęcia
+const S = 0.14;                                                   // zdjęcie satelitarne: metry na piksel
 const bx = py => 11.5 + (py - 400) * S;                           // Blender x  (południe zdjęcia = +x)
 const by = px => 4 + (px - 400) * S;                              // Blender y  (wschód zdjęcia = +y, w głąb lądu)
-const OLD = { x0: -20, x1: 40, y0: -19, y1: 30 };                 // obszar istniejącej sceny: nic tu nie dokładamy
+const OLD = { x0: -20, x1: 40, y0: -19, y1: 30 };                 // obszar istniejącej sceny
+// rejon odtworzony ze szkicu (tu nie stawiamy obiektów ze zdjęcia satelitarnego)
+const SKETCH = [[-12, 58, 5, 64], [-50, -6, 18, 62]];
+const inSketch = (x, y) => SKETCH.some(([x0, x1, y0, y1]) => x > x0 && x < x1 && y > y0 && y < y1);
 
-// [px0, py0, px1, py1, kolor dachu, piętra]
+// zdjęcie satelitarne (dalsza okolica): [px0, py0, px1, py1, kolor dachu, piętra]
 const HOUSES = [
   [700, 40, 745, 100, 0x9b4a35, 1], [790, 100, 842, 148, 0xb8503a, 1], [800, 172, 835, 222, 0xa8452f, 1],
   [940, 20, 1030, 78, 0x6d6f73, 2], [950, 85, 985, 115, 0x5e5f63, 1], [1030, 238, 1062, 290, 0xb0503d, 1],
@@ -17,15 +22,21 @@ const HOUSES = [
   [1085, 800, 1150, 872, 0x5c6068, 2], [765, 835, 822, 925, 0x56585f, 1], [590, 880, 682, 962, 0xc05038, 2],
   [1150, 918, 1215, 962, 0x5a5c63, 1], [580, 118, 612, 152, 0xc8603d, 1], [415, 10, 455, 110, 0xc65a35, 2],
 ];
-// drogi: łamane w pikselach zdjęcia
-const ROADS = [
-  [[405, 740], [412, 800], [420, 962]],
-  [[425, 545], [470, 543], [530, 548], [580, 562], [620, 590], [645, 630], [662, 680], [690, 725], [740, 745]],
-  [[690, 725], [760, 745], [900, 725], [1000, 705], [1100, 700], [1200, 695], [1300, 690]],
-  [[1120, 0], [1150, 100], [1190, 250], [1230, 380], [1265, 500], [1290, 600], [1300, 690], [1315, 800], [1330, 962]],
-  [[1300, 690], [1400, 670], [1559, 655]],
+const toW = l => l.map(([px, py]) => [bx(py), by(px)]);
+// drogi (Blender x, y): ze szkicu i ze zdjęcia
+const ROADS_W = [
+  toW([[405, 740], [412, 800], [420, 962]]),
+  toW([[690, 725], [760, 745], [900, 725], [1000, 705], [1100, 700], [1200, 695], [1300, 690]]),
+  toW([[1120, 0], [1150, 100], [1190, 250], [1230, 380], [1265, 500], [1290, 600], [1300, 690], [1315, 800], [1330, 962]]),
+  toW([[1300, 690], [1400, 670], [1559, 655]]),
+  // szkic: druga droga od północy za domem, łączy się z drogą w stronę domu szeregowego
+  [[-40, 19.2], [-20, 19.4], [-7.3, 19.6], [-1.5, 19.8], [4.3, 20.0], [12.7, 20.4], [19.5, 21.0], [24.6, 20.2]],
+  // szkic: droga od głównej drogi łukiem obok placu zabaw i ogródka, dalej na południowy wschód
+  [[30.6, 4.5], [28.6, 9.5], [26.2, 14.5], [24.6, 20.2], [26.5, 24.9], [31.1, 28.2], [36.9, 31.5], [44.6, 34.8], [52.5, 37.5], [57.2, 44.6]],
+  // szkic: droga przez furtkę na posesję z domem-altaną i dalej na wschód
+  [[31.1, 28.2], [26.4, 33.4], [22.6, 38.2], [18.8, 42.5], [15.8, 46.5], [12.5, 54], [9, 63], [6, 75]],
 ];
-// skupiska drzew: [px, py, promień px, ile, rodzaj d=liściaste s=świerk]
+// skupiska drzew ze zdjęcia: [px, py, promień px, ile, rodzaj]
 const TREES = [
   [620, 410, 25, 3, 'd'], [740, 150, 30, 3, 'd'], [690, 250, 25, 2, 'd'], [760, 320, 40, 4, 'd'], [880, 330, 35, 3, 'd'],
   [930, 170, 35, 4, 's'], [1000, 200, 30, 3, 'd'], [1100, 140, 40, 4, 'd'], [1080, 380, 45, 5, 'd'], [1160, 410, 30, 3, 's'],
@@ -34,12 +45,15 @@ const TREES = [
   [720, 900, 30, 3, 'd'], [880, 60, 30, 3, 'd'], [1050, 40, 30, 2, 'd'], [640, 200, 25, 2, 's'], [610, 300, 30, 3, 's'],
   [470, 900, 35, 3, 'd'], [1380, 800, 40, 3, 'd'], [1450, 900, 50, 4, 'd'],
 ];
-const HEDGES = [[[598, 150], [625, 380]], [[660, 475], [960, 455]], [[925, 310], [945, 460]], [[640, 860], [560, 960]]];
+// drzewa ze szkicu (Blender x, y)
+const SKETCH_TREES = [
+  [6, 34.4], [18.1, 36.5], [26.1, 38.7], [30.2, 39.4], [31.7, 41.4], [26.5, 42.6], [24.2, 45.1], [19.6, 46.2], [-0.9, 44.9],
+  [2.3, 42.7], [4.3, 44.8], [1.8, 39.4], [3.7, 36.6], [37.3, 8.8], [39.4, 11.2], [43.6, 9.3], [36.9, 14.1], [36.7, 16.7], [52.1, 11.4],
+];
 const FIELD = [1185, 0, 1559, 470];                               // pole uprawne
-const DIRT = [990, 450, 1160, 550];                               // rozkopany plac
 
-export const BOUNDS = { x0: -50, x1: 95, y0: -30, y1: 172 };      // zasięg terenu (Blender x, y)
-export const PLANES = [[-50, 95, 60, 172], [62, 95, -2, 60], [-50, -45, -2, 60]];   // płaski grunt tam, gdzie nie ma terenu sceny
+export const BOUNDS = { x0: -50, x1: 95, y0: -30, y1: 172 };
+export const PLANES = [[-50, 95, 60, 172], [62, 95, -2, 60], [-50, -45, -2, 60]];
 
 let seed = 12345;
 const rnd = (a = 0, b = 1) => a + ((seed = (seed * 16807) % 2147483647) / 2147483647) * (b - a);
@@ -48,33 +62,48 @@ const inOld = (x, y, m = 0) => x > OLD.x0 - m && x < OLD.x1 + m && y > OLD.y0 - 
 export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
   const statics = [], g = (x, y) => ground(x, -y) ?? 0;
   const M = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
-  // ---- grunt poza terenem sceny
+  const canvasTex = (w, h, draw, rx = 1, ry = 1) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = THREE.SRGBColorSpace; return t;
+  };
+  // ---- grunt poza terenem sceny, pole, przystrzyżony trawnik za sadem
   for (const [x0, x1, y0, y1] of PLANES) {
     const geo = new THREE.PlaneGeometry(x1 - x0, y1 - y0, 1, 1).rotateX(-Math.PI / 2);
     const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / 6, uv.getY(i) * (y1 - y0) / 6);
     const m = new THREE.Mesh(geo, grassMat); m.position.set((x0 + x1) / 2, -0.06, -(y0 + y1) / 2); m.receiveShadow = true; scene.add(m);
   }
-  const flat = (rect, color, h = 0.015) => {
-    const [x0, y0] = [bx(rect[1]), by(rect[0])], [x1, y1] = [bx(rect[3]), by(rect[2])];
+  const flatW = (x0, x1, y0, y1, color, h = 0.015, rot = 0) => {
     const geo = new THREE.PlaneGeometry(x1 - x0, y1 - y0, 24, 24).rotateX(-Math.PI / 2), P = geo.attributes.position;
-    for (let i = 0; i < P.count; i++) { const x = P.getX(i) + (x0 + x1) / 2, y = -(P.getZ(i)) + (y0 + y1) / 2; P.setY(i, g(x, y) + h); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, c = Math.cos(rot), s = Math.sin(rot);
+    for (let i = 0; i < P.count; i++) { const lx = P.getX(i), ly = -P.getZ(i), x = cx + lx * c - ly * s, y = cy + lx * s + ly * c; P.setXYZ(i, x - cx, g(x, y) + h, -(y - cy)); }
     geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, M(color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
-    m.position.set((x0 + x1) / 2, 0, -(y0 + y1) / 2); m.receiveShadow = true; scene.add(m);
+    const m = new THREE.Mesh(geo, typeof color === 'number' ? M(color, { roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }) : color);
+    m.position.set(cx, 0, -cy); m.receiveShadow = true; scene.add(m); return m;
   };
-  flat(FIELD, 0x4f6a2a); flat(DIRT, 0x8a7350);
+  flatW(bx(FIELD[1]), bx(FIELD[3]), by(FIELD[0]), by(FIELD[2]), 0x4f6a2a);
+  const LAWN = { x0: -50, x1: -40, y0: 20, y1: 60 };                                                     // pusty trawnik za sadem
+  flatW(LAWN.x0, LAWN.x1, LAWN.y0, LAWN.y1, 0x4f7a32, 0.012);
 
   // ---- drogi szutrowe
   const roadMat = new THREE.MeshStandardMaterial({ map: gravelTex, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide });
-  const roadPts = [];          // punkty osi dróg (do odsuwania domów i drzew od drogi)
+  const roadPts = [];
   const nearRoad = (x, y) => { let d = 1e9; for (const [a, b] of roadPts) d = Math.min(d, Math.hypot(x - a, y - b)); return d; };
-  for (const line of ROADS) {
+  // drogę ze szkicu dosuwamy tak, żeby nie wchodziła na przeszkody sceny (drzewa, ogrodzenia)
+  const corridorFree = (x, y) => { for (let dx = -1.6; dx <= 1.6; dx += 0.4) for (let dy = -1.6; dy <= 1.6; dy += 0.4) if (ground(x + dx, -(y + dy)) === null) return false; return true; };
+  for (const raw of ROADS_W) {
+    const line = raw.map(([x, y], i) => {
+      if (corridorFree(x, y)) return [x, y];
+      const a = raw[Math.max(0, i - 1)], b = raw[Math.min(raw.length - 1, i + 1)];
+      let nx = -(b[1] - a[1]), ny = b[0] - a[0]; const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+      for (let d = 0.5; d <= 4; d += 0.5) for (const s of [1, -1]) if (corridorFree(x + nx * d * s, y + ny * d * s)) return [x + nx * d * s, y + ny * d * s];
+      return [x, y];
+    });
     const pts = [];
     for (let i = 1; i < line.length; i++) {
-      const a = [bx(line[i - 1][1]), by(line[i - 1][0])], b = [bx(line[i][1]), by(line[i][0])], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.6);
+      const a = line[i - 1], b = line[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.6);
       for (let k = 0; k < n; k++) pts.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
     }
-    const l = line[line.length - 1]; pts.push([bx(l[1]), by(l[0])]); roadPts.push(...pts);
+    pts.push(line[line.length - 1]); roadPts.push(...pts);
     const P = [], UV = [], I = [], HW = 2.0; let dist = 0;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -91,14 +120,151 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     const m = new THREE.Mesh(geo, roadMat); m.receiveShadow = true; scene.add(m);
   }
 
-  // ---- budynki: ściany, dwuspadowy dach, okna (część świeci), drzwi
-  const WALLS = [0xe8e0cc, 0xd9cfb4, 0xc9c2b2, 0xefe7d6, 0xd3c09a, 0xb9b3a6];
+  // ---- tekstury i materiały budynków: bale/deski, tynk, cegła, papa
+  const logTex = canvasTex(128, 128, (c, w, h) => { for (let y = 0; y < h; y += 16) { const v = 70 + Math.random() * 25 | 0; c.fillStyle = `rgb(${v + 20},${v},${v - 22})`; c.fillRect(0, y, w, 16); c.fillStyle = 'rgba(20,10,5,0.55)'; c.fillRect(0, y + 14, w, 2); c.fillStyle = 'rgba(255,255,255,0.06)'; c.fillRect(0, y + 2, w, 3); } }, 2, 2);
+  const plankTex = canvasTex(128, 128, (c, w, h) => { for (let x = 0; x < w; x += 12) { const v = 120 + Math.random() * 30 | 0; c.fillStyle = `rgb(${v},${v - 40},${v - 75})`; c.fillRect(x, 0, 12, h); c.fillStyle = 'rgba(30,15,5,0.5)'; c.fillRect(x, 0, 1.5, h); } }, 3, 1);
+  const brickTex = canvasTex(128, 128, (c, w, h) => { c.fillStyle = '#c9c1b2'; c.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 10) for (let x = -(y / 10 % 2) * 12; x < w; x += 24) { const v = 140 + Math.random() * 40 | 0; c.fillStyle = `rgb(${v},${v * 0.45 | 0},${v * 0.32 | 0})`; c.fillRect(x + 1, y + 1, 22, 8); } }, 3, 2);
+  const plasterTex = canvasTex(64, 64, (c, w, h) => { c.fillStyle = '#fff'; c.fillRect(0, 0, w, h); for (let i = 0; i < 700; i++) { c.fillStyle = `rgba(0,0,0,${Math.random() * 0.05})`; c.fillRect(Math.random() * w, Math.random() * h, 1, 1); } }, 4, 4);
+  const PLASTER = [0xefe6d2, 0xe7dcc0, 0xf3efe6, 0xe2d6b8, 0xd9e0d0, 0xeadccf];
+  const wallMatFor = style => style === 'wood' ? new THREE.MeshStandardMaterial({ map: logTex, roughness: 0.9 })
+    : style === 'planks' ? new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.9 })
+    : style === 'brick' ? new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.95 })
+    : new THREE.MeshStandardMaterial({ map: plasterTex, color: PLASTER[Math.floor(rnd(0, PLASTER.length))], roughness: 0.95 });
   const winDark = M(0x1c2230, { roughness: 0.3 }), winLit = new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb860, emissiveIntensity: 0.9 });
-  const doorMat = M(0x4a3020), frameMat = M(0xf0ece4);
-  const houses = [];
+  const doorMat = M(0x4a3020), frameWhite = M(0xf0ece4), frameBrown = M(0x5a3a22), shedDoor = new THREE.MeshStandardMaterial({ map: plankTex, color: 0x9a8070, roughness: 0.9 });
+  const tarMat = M(0x2e2f33, { roughness: 1 });
+  const houses = [];                // { door, out } – do ozdób przy drzwiach
+  const footprints = [];            // prostokąty domów (do płotów i zieleni)
+
+  // dom: prostokąt (cx, cy, długość wzdłuż kąta rot, szerokość), dwuspadowy dach; styl ścian; okna z ramami; drzwi od strony drogi
+  function house({ cx, cy, len, wid, rot = 0, H = 3.0, roofC, style = 'plaster', roofPitch = 0.55, mixed = false, barn = false, autoFence = true }) {
+    const base = g(cx, cy), grp = new THREE.Group(); grp.position.set(cx, base, -cy); grp.rotation.y = rot; scene.add(grp);
+    const addWall = (w, d, x, z, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), m); o.position.set(x, H / 2, z); o.castShadow = o.receiveShadow = true; grp.add(o); statics.push(o); };
+    if (mixed) { addWall(len / 2, wid, -len / 4, 0, wallMatFor('wood')); addWall(len / 2, wid, len / 4, 0, wallMatFor('brick')); }
+    else addWall(len, wid, 0, 0, wallMatFor(barn ? 'planks' : style));
+    // podmurówka
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(len + 0.06, 0.4, wid + 0.06), M(0x8a8680)); plinth.position.y = 0.2; grp.add(plinth);
+    const L = len + 0.7, Wd = wid + 0.7, rh = Math.min(4.2, Wd * roofPitch);
+    const shape = new THREE.Shape([new THREE.Vector2(-Wd / 2, 0), new THREE.Vector2(Wd / 2, 0), new THREE.Vector2(0, rh)]);
+    const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: L, bevelEnabled: false }); roofGeo.translate(0, 0, -L / 2);
+    const roof = new THREE.Mesh(roofGeo, M(roofC, { roughness: 0.7 })); roof.position.y = H; roof.rotation.y = Math.PI / 2; roof.castShadow = true;
+    grp.add(roof); statics.push(roof);
+    // szczyty dachu w kolorze ścian (deski)
+    for (const s of [-1, 1]) { const gab = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-wid / 2, 0), new THREE.Vector2(wid / 2, 0), new THREE.Vector2(0, rh * wid / Wd)])), new THREE.MeshStandardMaterial({ map: plankTex, roughness: 0.9, side: THREE.DoubleSide })); gab.position.set(s * len / 2, H, 0); gab.rotation.y = Math.PI / 2; grp.add(gab); }
+    // strona domu bliższa drodze (lokalne +z albo -z)
+    const toWorld = (lx, lz) => [cx + lx * Math.cos(rot) + lz * Math.sin(rot), cy - (-lx * Math.sin(rot) + lz * Math.cos(rot))];
+    const front = nearRoad(...toWorld(0, wid / 2 + 1)) < nearRoad(...toWorld(0, -wid / 2 - 1)) ? 1 : -1;
+    if (!barn) {
+      const nWin = Math.max(2, Math.floor(len / 3.4)), floors = H > 4 ? 2 : 1;
+      const frame = style === 'wood' || mixed ? frameBrown : frameWhite;
+      for (const side of [-1, 1]) for (let f = 0; f < floors; f++) for (let k = 0; k < nWin; k++) {
+        const t = ((k + 0.5) / nWin - 0.5) * len;
+        if (f === 0 && side === front && k === Math.floor(nWin / 2)) continue;
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.15), rnd() < 0.3 ? winLit : winDark); win.position.set(t, 1.55 + f * 2.5, side * (wid / 2 + 0.03)); if (side < 0) win.rotation.y = Math.PI; grp.add(win);
+        const fr = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.35), frame); fr.position.set(t, 1.55 + f * 2.5, side * (wid / 2 + 0.025)); if (side < 0) fr.rotation.y = Math.PI; grp.add(fr);
+      }
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.1), doorMat); door.position.set(((Math.floor(nWin / 2) + 0.5) / nWin - 0.5) * len, 1.25, front * (wid / 2 + 0.03)); if (front < 0) door.rotation.y = Math.PI; grp.add(door);
+      grp.updateMatrixWorld(true);
+      houses.push({ door: grp.localToWorld(door.position.clone()), out: new THREE.Vector3(0, 0, front).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot) });
+    } else { const gate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), M(0x3a2a1c)); gate.position.set(0, 1.6, front * (wid / 2 + 0.03)); if (front < 0) gate.rotation.y = Math.PI; grp.add(gate); }
+    // blokada w siatce chodzenia (obrócony prostokąt)
+    for (let lx = -len / 2 - 0.2; lx <= len / 2 + 0.2; lx += 0.2) for (let lz = -wid / 2 - 0.2; lz <= wid / 2 + 0.2; lz += 0.2) block.circle(...toWorld(lx, lz), 0.1);
+    footprints.push({ cx, cy, len, wid, rot, front, toWorld, autoFence });
+  }
+
+  // ciąg komórek gospodarczych: niskie, połączone murowane boksy z drzwiami co kilka metrów i czasem małym okienkiem, dach z papy
+  function sheds({ cx, cy, len, wid, rot = 0, doorSide = 1 }) {
+    const base = g(cx, cy), grp = new THREE.Group(); grp.position.set(cx, base, -cy); grp.rotation.y = rot; scene.add(grp);
+    const n = Math.max(2, Math.round(len / 2.6)), seg = len / n;
+    for (let i = 0; i < n; i++) {
+      const h = 2.3 + rnd(-0.15, 0.2), x = -len / 2 + seg * (i + 0.5);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(seg + 0.01, h, wid), wallMatFor(rnd() < 0.6 ? 'brick' : 'plaster')); box.position.set(x, h / 2, 0); box.castShadow = box.receiveShadow = true; grp.add(box); statics.push(box);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(seg + 0.06, 0.08, wid + 0.5), tarMat); roof.position.set(x, h + 0.12, 0); roof.rotation.x = 0.06 * doorSide; grp.add(roof);
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.9), shedDoor); door.position.set(x - seg * 0.15, 0.95, doorSide * (wid / 2 + 0.02)); if (doorSide < 0) door.rotation.y = Math.PI; grp.add(door);
+      if (rnd() < 0.5) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.35), winDark); w.position.set(x + seg * 0.28, 1.6, doorSide * (wid / 2 + 0.02)); if (doorSide < 0) w.rotation.y = Math.PI; grp.add(w); }
+    }
+    for (let lx = -len / 2 - 0.2; lx <= len / 2 + 0.2; lx += 0.2) for (let lz = -wid / 2 - 0.2; lz <= wid / 2 + 0.2; lz += 0.2)
+      block.circle(cx + lx * Math.cos(rot) + lz * Math.sin(rot), cy - (-lx * Math.sin(rot) + lz * Math.cos(rot)), 0.1);
+  }
+
+  // płot z siatki: słupki, siatka (przezroczysta tekstura), opcjonalna furtka w przerwie
+  const meshTex = canvasTex(64, 64, (c, w, h) => { c.strokeStyle = 'rgba(180,185,180,0.9)'; c.lineWidth = 2; for (let i = -64; i < 128; i += 16) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i + 64, 64); c.moveTo(i + 64, 0); c.lineTo(i, 64); c.stroke(); } }, 1, 1);
+  const meshMat = new THREE.MeshStandardMaterial({ map: meshTex, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, metalness: 0.5, roughness: 0.5 });
+  const postMat = M(0x5d6066, { metalness: 0.6, roughness: 0.4 });
+  function fence(pts, gate = null) {
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx_, by_] = pts[i], L = Math.hypot(bx_ - ax, by_ - ay), n = Math.max(1, Math.round(L / 2.5));
+      for (let k = 0; k < n; k++) {
+        const t0 = k / n, t1 = (k + 1) / n, x0 = ax + (bx_ - ax) * t0, y0 = ay + (by_ - ay) * t0, x1 = ax + (bx_ - ax) * t1, y1 = ay + (by_ - ay) * t1;
+        const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+        const inGate = gate && Math.hypot(mx - gate[0], my - gate[1]) < 1.3;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 6), postMat); post.position.set(x0, g(x0, y0) + 0.67, -y0); scene.add(post);
+        const seg = Math.hypot(x1 - x0, y1 - y0);
+        if (inGate) {   // furtka: rama z prętów, lekko uchylona
+          const gt = new THREE.Group(); gt.position.set(x0, g(x0, y0), -y0); gt.rotation.y = Math.atan2(-(y1 - y0), x1 - x0) * -1 + 0.5; scene.add(gt);
+          const fr = new THREE.Mesh(new THREE.PlaneGeometry(seg * 0.9, 1.1), meshMat); fr.position.set(seg * 0.45, 0.65, 0); gt.add(fr);
+          for (const yy of [0.1, 1.2]) { const r = new THREE.Mesh(new THREE.BoxGeometry(seg * 0.9, 0.04, 0.04), postMat); r.position.set(seg * 0.45, yy, 0); gt.add(r); }
+          continue;
+        }
+        const net = new THREE.Mesh(new THREE.PlaneGeometry(seg, 1.2), meshMat); net.position.set(mx, (g(x0, y0) + g(x1, y1)) / 2 + 0.68, -my);
+        net.rotation.y = Math.atan2(y1 - y0, x1 - x0); scene.add(net);
+        meshTex.repeat.set(1, 1);
+        for (let t = 0; t <= 1; t += 0.1) block.circle(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 0.12);
+      }
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.35, 6), postMat); post.position.set(bx_, g(bx_, by_) + 0.67, -by_); scene.add(post);
+    }
+  }
+
+  // ---- obiekty ze szkicu
+  sheds({ cx: -1.4, cy: 24.2, len: 11.9, wid: 3.3, rot: -0.12, doorSide: -1 });                       // komórki w ciągu (drzwi od drogi)
+  sheds({ cx: 43.3, cy: 44.0, len: 19, wid: 3.6, rot: 0.03, doorSide: -1 });                           // komórki przy domu szeregowym
+  house({ cx: 46.2, cy: 21.2, len: 13.5, wid: 10, rot: -0.1, H: 5.4, roofC: 0x6a3a2a, mixed: true, autoFence: false });  // dom szeregowy drewniano-murowany
+  fence([[34.6, 6.9], [32.9, 17.0], [39.4, 18.3]]); fence([[34.6, 6.9], [53, 8.4]]);                    // ogrodzenie ogródka przed nim
+  fence([[5.2, 33.0], [-4.2, 46.3]]);                                                                   // płot (siatka) od sadu
+  fence([[5.2, 33.0], [21.2, 37.4], [22.6, 38.0], [24.2, 38.8], [33.4, 42.1]], [22.6, 38.0]);           // płot z furtką
+  // dom w kształcie altany: sześciokąt, okna dookoła, dach w kształcie ostrosłupa
+  { const cx = 10.3, cy = 40.4, R = 4.2, H = 3.0, base = g(cx, cy), grp = new THREE.Group(); grp.position.set(cx, base, -cy); scene.add(grp);
+    const wm = wallMatFor('wood'), wall = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 6, 1), wm); wall.position.y = H / 2; wall.castShadow = wall.receiveShadow = true; grp.add(wall); statics.push(wall);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(R + 0.6, 2.6, 6), M(0x7a3a2a, { roughness: 0.7 })); roof.position.y = H + 1.3; roof.castShadow = true; grp.add(roof); statics.push(roof);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2 + Math.PI / 6, rr = R * Math.cos(Math.PI / 6) + 0.03;
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(i === 3 ? 1.0 : 2.2, i === 3 ? 2.1 : 1.3), i === 3 ? doorMat : (rnd() < 0.5 ? winLit : winDark));
+      w.position.set(Math.sin(a) * rr, i === 3 ? 1.05 : 1.65, Math.cos(a) * rr); w.rotation.y = a; grp.add(w);
+      if (i !== 3) { const fr = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5), frameBrown); fr.position.set(Math.sin(a) * (rr - 0.005), 1.65, Math.cos(a) * (rr - 0.005)); fr.rotation.y = a; grp.add(fr); }
+    }
+    block.circle(cx, cy, R + 0.2);
+    houses.push({ door: new THREE.Vector3(cx + Math.sin(3 / 6 * Math.PI * 2 + Math.PI / 6) * R, base, -(cy + Math.cos(3 / 6 * Math.PI * 2 + Math.PI / 6) * -R)), out: new THREE.Vector3(Math.sin(Math.PI + Math.PI / 6), 0, Math.cos(Math.PI + Math.PI / 6)) });
+  }
+  // ogródek warzywny: grządki z warzywami, wzdłuż boku od płotu głazy i kamienie
+  { const C = [[10.0, 27.3], [6.9, 31.5], [17.3, 35.0], [20.8, 30.6]];
+    const cx = C.reduce((s, p) => s + p[0], 0) / 4, cy = C.reduce((s, p) => s + p[1], 0) / 4;
+    const rot = Math.atan2(C[2][1] - C[1][1], C[2][0] - C[1][0]), len = Math.hypot(C[2][0] - C[1][0], C[2][1] - C[1][1]), wid = Math.hypot(C[0][0] - C[1][0], C[0][1] - C[1][1]);
+    flatW(cx - len / 2, cx + len / 2, cy - wid / 2, cy + wid / 2, 0x4a3524, 0.02, rot);
+    const veg = [], vegC = [0x3f7a2a, 0x5a8a30, 0x2f6a2a, 0x7a9a3a];
+    for (let r = -wid / 2 + 0.6; r < wid / 2 - 0.4; r += 0.9) for (let t = -len / 2 + 0.5; t < len / 2 - 0.4; t += 0.45)
+      veg.push([cx + t * Math.cos(rot) - r * Math.sin(rot), cy + t * Math.sin(rot) + r * Math.cos(rot), vegC[Math.floor(Math.abs(r * 3)) % 4]]);
+    const vm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.18, 0), M(0xffffff, { flatShading: true }), veg.length), m4 = new THREE.Matrix4();
+    veg.forEach(([x, y, c], i) => { m4.compose(new THREE.Vector3(x, g(x, y) + 0.12, -y), new THREE.Quaternion(), new THREE.Vector3(1, rnd(0.6, 1.2), 1)); vm.setMatrixAt(i, m4); vm.setColorAt(i, new THREE.Color(c)); });
+    scene.add(vm);
+    const stoneGeo = new THREE.DodecahedronGeometry(1, 0), stoneM = M(0x8a857c, { flatShading: true });
+    for (let t = 0; t <= 1; t += 0.11) {
+      const x = C[1][0] + (C[2][0] - C[1][0]) * t + rnd(-0.3, 0.3), y = C[1][1] + (C[2][1] - C[1][1]) * t + 0.6, r = rnd(0.3, 0.6);
+      const s = new THREE.Mesh(stoneGeo, stoneM); s.scale.set(r, r * 0.7, r * rnd(0.8, 1.2)); s.rotation.set(rnd(0, 1), rnd(0, 6), 0); s.position.set(x, g(x, y) + r * 0.3, -y); s.castShadow = true; scene.add(s); statics.push(s);
+      block.circle(x, y, r * 0.8);
+    }
+  }
+
+  // ---- sad jabłonek w rzędach (za nim pusty trawnik)
+  const apples = [];
+  for (let x = -38; x <= -8; x += 4.2) for (let y = 26; y <= 56; y += 4.5) {
+    const ax = x + rnd(-0.3, 0.3), ay = y + rnd(-0.3, 0.3);
+    if (ground(ax, -ay) === null || nearRoad(ax, ay) < 3) continue;
+    apples.push({ x: ax, y: ay, s: rnd(0.85, 1.1) });
+  }
+
+  // ---- domy dalszej okolicy (ze zdjęcia): drewniane albo otynkowane, z płotem od drogi i zielenią
   for (const [px0, py0, px1, py1, roofC, floors, kind] of HOUSES) {
     let x0 = bx(py0), x1 = bx(py1), y0 = by(px0), y1 = by(px1);
-    // zdjęcie jest niedokładne: dom, w który wjeżdża droga, odsuwamy od niej (pas jezdni 2 m + 1 m zapasu)
     for (let k = 0; k < 30; k++) {
       let worst = null;
       for (let t = 0; t <= 1; t += 0.1) for (const [px, py] of [[x0 + (x1 - x0) * t, y0], [x0 + (x1 - x0) * t, y1], [x0, y0 + (y1 - y0) * t], [x1, y0 + (y1 - y0) * t]])
@@ -106,58 +272,41 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
       if (!worst) break;
       const m = 3.3 - worst.d; x0 += worst.nx * m; x1 += worst.nx * m; y0 += worst.ny * m; y1 += worst.ny * m;
     }
-    if (inOld((x0 + x1) / 2, (y0 + y1) / 2, 2)) continue;
-    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, w = x1 - x0, d = y1 - y0, base = g(cx, cy);
-    const H = kind === 'barn' ? 4.5 : floors === 2 ? 5.6 : 3.0, along = w >= d;
-    const grp = new THREE.Group(); grp.position.set(cx, base, -cy); scene.add(grp);
-    const wallMat = M(kind === 'barn' ? 0x55585e : WALLS[Math.floor(rnd(0, WALLS.length))]);
-    const walls = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), wallMat); walls.position.y = H / 2; walls.castShadow = walls.receiveShadow = true; grp.add(walls);
-    statics.push(walls);
-    // dach: graniastosłup nad dłuższym bokiem
-    const L = (along ? w : d) + 0.6, Wd = (along ? d : w) + 0.6, rh = Math.min(3.2, Wd * 0.38);
-    const shape = new THREE.Shape([new THREE.Vector2(-Wd / 2, 0), new THREE.Vector2(Wd / 2, 0), new THREE.Vector2(0, rh)]);
-    const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: L, bevelEnabled: false }); roofGeo.translate(0, 0, -L / 2);
-    const roof = new THREE.Mesh(roofGeo, M(roofC, { roughness: 0.7 })); roof.position.y = H; roof.castShadow = true;
-    if (along) roof.rotation.y = Math.PI / 2;
-    grp.add(roof); statics.push(roof);
-    // okna i drzwi na dłuższych ścianach
-    const longLen = along ? w : d, nWin = Math.max(2, Math.floor(longLen / 3.2));
-    let doorInfo = null;
-    for (const side of [-1, 1]) for (let f = 0; f < (kind === 'barn' ? 0 : floors); f++) for (let k = 0; k < nWin; k++) {
-      const t = (k + 0.5) / nWin - 0.5;
-      if (f === 0 && side === 1 && k === Math.floor(nWin / 2)) {
-        const door = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.1), doorMat);
-        place(door, t * longLen, 1.05, side); grp.add(door);
-        doorInfo = { local: door.position.clone(), out: door.userData.out.clone() };
-        continue;
-      }
-      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.2), rnd() < 0.3 ? winLit : winDark);
-      place(win, t * longLen, 1.5 + f * 2.6, side); grp.add(win);
-      const fr = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.4), frameMat); place(fr, t * longLen, 1.5 + f * 2.6, side, 0.005); grp.add(fr);
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    if (inOld(cx, cy, 2) || inSketch(cx, cy)) continue;
+    // mniejsze, wiejskie domy (zdjęcie zawyża obrys o dachy i przybudówki)
+    const w = Math.min(12, (x1 - x0) * 0.8), d = Math.min(10, (y1 - y0) * 0.8), along = w >= d;
+    house({ cx, cy, len: along ? w : d, wid: along ? d : w, rot: along ? 0 : Math.PI / 2, H: kind === 'barn' ? 4.5 : floors === 2 ? 4.6 : 3.0,
+      roofC, style: kind === 'barn' ? 'planks' : rnd() < 0.45 ? 'wood' : 'plaster', barn: kind === 'barn', roofPitch: rnd(0.5, 0.7) });
+  }
+  // płoty od strony drogi i zieleń przy domach
+  const greenery = [];
+  for (const f of footprints) {
+    const off = f.wid / 2 + 3.2, half = f.len / 2 + 2.5;
+    const p0 = f.toWorld(-half, f.front * off), p1 = f.toWorld(half, f.front * off), gate = f.toWorld(0, f.front * off);
+    if (f.autoFence && nearRoad(...gate) > 1.6 && ground(gate[0], -gate[1]) !== null) fence([p0, p1], gate);
+    for (let i = 0; i < 5; i++) {
+      const lx = rnd(-half, half), lz = -f.front * (f.wid / 2 + rnd(1.5, 4)), [x, y] = f.toWorld(lx, lz);
+      if (ground(x, -y) !== null && nearRoad(x, y) > 3) greenery.push({ x, y, s: rnd(0.5, 0.9), type: rnd() < 0.6 ? 'd' : 'b' });
     }
-    if (kind === 'barn') { const gate = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), M(0x3a2a1c)); place(gate, 0, 1.6, 1); grp.add(gate); }
-    function place(o, t, y, side, back = 0) {
-      if (along) { o.position.set(t, y, side * (d / 2 + 0.02 - back)); if (side < 0) o.rotation.y = Math.PI; o.userData.out = new THREE.Vector3(0, 0, side); }
-      else { o.position.set(side * (w / 2 + 0.02 - back), y, t); o.rotation.y = side * Math.PI / 2; o.userData.out = new THREE.Vector3(side, 0, 0); }
-    }
-    grp.updateMatrixWorld(true);
-    if (doorInfo) houses.push({ door: grp.localToWorld(doorInfo.local.clone()), out: doorInfo.out });
-    block.rect(x0 - 0.2, x1 + 0.2, y0 - 0.2, y1 + 0.2);
+    for (let i = 0; i < 3; i++) { const [x, y] = f.toWorld(rnd(-half, half), f.front * (f.wid / 2 + rnd(0.8, 2.2))); if (ground(x, -y) !== null && nearRoad(x, y) > 2.5) greenery.push({ x, y, s: rnd(0.35, 0.6), type: 'b' }); }
   }
 
-  // ---- drzewa (instancje): liściaste i świerki, plus żywopłoty
+  // ---- drzewa (instancje): liściaste, świerki, jabłonie, krzewy; plus ściana lasu na krańcach
   const trees = [];
   for (const [px, py, r, n, type] of TREES)
     for (let i = 0; i < n; i++) {
       const a = rnd(0, Math.PI * 2), rr = rnd(0, r) * S, x = bx(py) + Math.cos(a) * rr, y = by(px) + Math.sin(a) * rr;
-      if (inOld(x, y, 1)) continue;
+      if (inOld(x, y, 1) || inSketch(x, y)) continue;
       if (nearRoad(x, y) > 3.2) trees.push({ x, y, type, s: rnd(0.8, 1.3) });
     }
-  // ściana lasu na krańcach terenu (zamyka świat)
+  for (const [x, y] of SKETCH_TREES) if (ground(x, -y) !== null && nearRoad(x, y) > 2.6) trees.push({ x, y, type: 'd', s: rnd(0.75, 1.05) });
+  for (const t of greenery) if (t.type === 'd') trees.push({ x: t.x, y: t.y, type: 'd', s: t.s + 0.2 });
   for (let x = BOUNDS.x0 + 2; x < BOUNDS.x1; x += rnd(3, 5)) for (const y of [BOUNDS.y1 - 2, BOUNDS.y1 - 6]) { const tx = x + rnd(-1, 1), ty = y + rnd(-1, 1); if (nearRoad(tx, ty) > 4) trees.push({ x: tx, y: ty, type: 's', s: rnd(1.1, 1.6) }); }
   for (let y = 0; y < BOUNDS.y1; y += rnd(3, 5)) for (const x of [BOUNDS.x0 + 2, BOUNDS.x1 - 2]) { const tx = x + rnd(-1, 1); if (nearRoad(tx, y) > 4) trees.push({ x: tx, y, type: 's', s: rnd(1.1, 1.6) }); }
   const inst = (geo, mat, list, f) => {
-    const im = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4();
+    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)), m4 = new THREE.Matrix4();
+    if (!list.length) im.count = 0;
     list.forEach((t, i) => { f(m4, t); im.setMatrixAt(i, m4); });
     im.castShadow = true; scene.add(im); return im;
   };
@@ -171,26 +320,24 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
   for (const [y, r, h] of [[2.6, 2.2, 3.2], [4.4, 1.7, 2.8], [6.0, 1.1, 2.4]])
     statics.push(inst(new THREE.ConeGeometry(r, h, 8), needle, spr, (m, t) => at(m, t, y, 1)));
   for (const t of trees) block.circle(t.x, t.y, 0.45 * t.s);
-  const hedge = [];
-  for (const [a, b] of HEDGES) {
-    const x0 = bx(a[1]), y0 = by(a[0]), x1 = bx(b[1]), y1 = by(b[0]), n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1.1);
-    for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n; if (!inOld(x, y, 1) && nearRoad(x, y) > 3.2) hedge.push({ x, y, s: rnd(0.8, 1.15) }); }
-  }
-  statics.push(inst(new THREE.IcosahedronGeometry(0.9, 1), leaf2, hedge, (m, t) => at(m, t, 0.8, 1)));
-  for (const t of hedge) block.circle(t.x, t.y, 0.8);
+  // jabłonie: niski pień, zaokrąglona korona, czerwone jabłka
+  statics.push(inst(new THREE.CylinderGeometry(0.11, 0.16, 1.4, 7), bark, apples, (m, t) => at(m, t, 0.7, 1)));
+  statics.push(inst(new THREE.IcosahedronGeometry(1.5, 1), M(0x4a6e2c, { flatShading: true }), apples, (m, t) => { at(m, t, 2.2, 1); m.scale(new THREE.Vector3(1, 0.8, 1)); }));
+  { const ap = []; for (const t of apples) for (let i = 0; i < 9; i++) { const a = rnd(0, 6.28), e = rnd(-0.4, 0.8); ap.push({ x: t.x + Math.cos(a) * Math.cos(e) * 1.45 * t.s, y: t.y + Math.sin(a) * Math.cos(e) * 1.45 * t.s, h: 2.2 * t.s + Math.sin(e) * 1.15 * t.s, s: 1 }); }
+    inst(new THREE.SphereGeometry(0.07, 6, 5), M(0xb0201a, { roughness: 0.5 }), ap, (m, t) => m.compose(new THREE.Vector3(t.x, g(t.x, t.y) + t.h, -t.y), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1))); }
+  for (const t of apples) block.circle(t.x, t.y, 0.3);
+  // krzewy przy domach
+  const bushes = greenery.filter(t => t.type === 'b');
+  statics.push(inst(new THREE.IcosahedronGeometry(1, 1), leaf2, bushes, (m, t) => m.compose(new THREE.Vector3(t.x, g(t.x, t.y) + 0.5 * t.s, -t.y), new THREE.Quaternion(), new THREE.Vector3(t.s * 1.2, t.s, t.s * 1.2))));
+  for (const t of bushes) if (t.s > 0.45) block.circle(t.x, t.y, t.s * 0.9);
 
   // ---- przyroda: kępy trawy, polne kwiatki, kamienie, leżące pnie, krzaczki
   {
     // drogi sceny (przed domem i pętla dookoła) – tam nic nie rośnie
-    const loop = [];
-    { const XW = -10, XE = 21.6, YB = 28, YF = 3.6, R = 5;
-      for (let y = YF; y < YB - R; y += 1) loop.push([XW, y], [XE, y]);
-      for (let x = XW + R; x < XE - R; x += 1) loop.push([x, YB]);
-      for (let a = 0; a <= Math.PI / 2; a += 0.15) loop.push([XW + R - Math.cos(a) * R, YB - R + Math.sin(a) * R], [XE - R + Math.cos(a) * R, YB - R + Math.sin(a) * R]); }
     const offRoad = (x, y, m) => {
       if (y > 2.2 && y < 5.4 && x > -46 && x < 61) return false;                    // droga przed domem
       if (x > -6.5 && x < 12 && y > 6 && y < 17) return false;                        // dom sceny
-      for (const [a, b] of loop) if (Math.hypot(x - a, y - b) < 2.1 + m) return false;
+      if (x > LAWN.x0 && x < LAWN.x1 && y > LAWN.y0 && y < LAWN.y1) return false;     // pusty trawnik za sadem
       return nearRoad(x, y) > 2.3 + m;
     };
     const okSpot = (x, y, m = 0) => { const h = ground(x, -y); return h !== null && h > -1.5 && offRoad(x, y, m); };
@@ -501,5 +648,5 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
       if (sp > 0.01) { axis.set(v.z, 0, -v.x).normalize(); q.setFromAxisAngle(axis, sp * dt / BR); b.m.quaternion.premultiply(q); }
     }
   }
-  return { statics, shootables: shoot, updateBalls, setAudio: v => { sfx = v; } };
+  return { statics, shootables: shoot, updateBalls, setAudio: v => { sfx = v; }, roadPts };
 }
