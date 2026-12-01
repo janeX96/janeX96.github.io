@@ -9,7 +9,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NPC_COUNT = 4;        // ilu przechodniów naraz
 const MIN_H = -0.1;         // poniżej tej wysokości jest woda
 
-const APT_ROUTE = [[6.4, 4.6], [6.4, 7.0], [6.3, 7.7], [5.3, 7.7], [4.5, 7.7], [4.5, 8.3], [4.5, 10.7], [5.4, 11.3], [7.6, 11.4], [9.3, 11.6]];   // wejście do mieszkania (x, y Blendera)
+const APT_ROUTE = [[6.4, 4.6], [6.4, 7.0], [5.9, 8.6], [5.9, 9.4], [5.9, 9.9], [5.4, 9.9], [4.6, 10.0], [4.6, 12.95], [5.6, 13.1], [6.2, 12.6], [6.2, 11.0], [8.0, 11.4], [9.3, 11.6]];   // wejście do mieszkania (x, y Blendera)
 const PHRASES = ['Basia też idzie?', 'Ładnie?', 'Ale ci zajebię!', 'Dzień dobry!', 'Pan idzie?'];
 
 export function createFps({ scene, camera, ground, walk: W, statics, muted, shootables = [], area = null }) {
@@ -292,14 +292,14 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     }
     const mh = npc.rolling ? npc.heading + Math.PI / 2 : npc.heading;     // turlanie: ruch w bok, wzdłuż osi ciała
     const sx = Math.sin(mh), sz = Math.cos(mh), st = speed * dt;
-    const h0 = ground(p.x, p.z) ?? p.y, h1 = ground(p.x + sx * st, p.z + sz * st), hl = ground(p.x + sx * 0.4, p.z + sz * 0.4);
+    const h0 = ground(p.x, p.z, p.y) ?? p.y, h1 = ground(p.x + sx * st, p.z + sz * st, p.y), hl = ground(p.x + sx * 0.4, p.z + sz * 0.4, p.y);
     // szerokość ciała: punkty z boku przed postacią też muszą być wolne (inaczej ramiona wchodzą w ściany)
-    const wide = npc.route ? 0.0 : 0.24, hs1 = ground(p.x + sx * 0.3 + sz * wide, p.z + sz * 0.3 - sx * wide), hs2 = ground(p.x + sx * 0.3 - sz * wide, p.z + sz * 0.3 + sx * wide);
+    const wide = npc.route ? 0.0 : 0.24, hs1 = ground(p.x + sx * 0.3 + sz * wide, p.z + sz * 0.3 - sx * wide, p.y), hs2 = ground(p.x + sx * 0.3 - sz * wide, p.z + sz * 0.3 + sx * wide, p.y);
     if (okH(h1) && okH(hl) && okH(hs1) && okH(hs2) && Math.abs(h1 - h0) < 0.45 && Math.abs(hl - h0) < 0.6) {
       p.x += sx * st; p.z += sz * st; npc.dist += st; npc.stuck = Math.max(0, npc.stuck - dt);
       if (npc.rolling) npc.roll -= st / (s.d / 2 + 0.04);
     } else { npc.stuck += dt; npc.heading += 2.5 * dt; }
-    const g = ground(p.x, p.z);
+    const g = ground(p.x, p.z, p.y);
     if (g !== null) p.y += (g - p.y) * Math.min(1, dt * 15);
     npc.root.rotation.y = npc.heading;
   }
@@ -385,7 +385,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
       dv[j + 1] -= (dk[i] === 1 ? 9.8 : 1.5) * dt;
       dp[j] += dv[j] * dt; dp[j + 1] += dv[j + 1] * dt; dp[j + 2] += dv[j + 2] * dt;
       dl[i] -= dt;
-      const g = ground(dp[j], dp[j + 2]);
+      const g = ground(dp[j], dp[j + 2], dp[j + 1]);
       if (dk[i] === 1 && g !== null && dp[j + 1] <= g + 0.01) {
         splat(dp[j], g, dp[j + 2], ds[i] * rnd(1.2, 2.6)); dk[i] = 0;
       } else if (dl[i] <= 0 || dp[j + 1] < -20) dk[i] = 0;
@@ -420,7 +420,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
       d.v.y -= 9.8 * dt;
       o.position.addScaledVector(d.v, dt);
       o.rotation.x += d.w.x * dt; o.rotation.y += d.w.y * dt; o.rotation.z += d.w.z * dt;
-      let g = ground(o.position.x, o.position.z);
+      let g = ground(o.position.x, o.position.z, o.position.y);
       if (g === null) g = d.lastG ?? 0; else d.lastG = g;      // poza siatką chodzenia: ostatni znany grunt
       if (o.position.y < g + d.r) {
         o.position.y = g + d.r;
@@ -490,7 +490,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     }
     if (npc.alive) {
       die(npc, dir, 'body');
-      const g = ground(p.x, p.z) ?? p.y;
+      const g = ground(p.x, p.z, p.y) ?? p.y;
       for (let i = 0; i < 4; i++) splat(p.x + rnd(-0.4, 0.4) + dir.x * 0.5, g, p.z + rnd(-0.4, 0.4) + dir.z * 0.5, rnd(0.3, 0.6));
       npc.pool = 1.5;     // kałuża rośnie jeszcze chwilę pod ciałem
     }
@@ -1006,7 +1006,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
           if (sp > 0.02) sndBounce(p);
         } else p.addScaledVector(v, dt);
       }
-      const gy = (ground(p.x, p.z) ?? -50) + 0.05;
+      const gy = (ground(p.x, p.z, p.y) ?? -50) + 0.05;
       if (p.y < gy) {
         p.y = gy;
         if (v.y < -2) { v.y *= -0.35; v.x *= 0.6; v.z *= 0.6; sndBounce(p); }
@@ -1039,7 +1039,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     boomLight.position.copy(p).add(V(0, 1, 0)); boomLight.intensity = 120;
     // osmalona ziemia (znika razem z dziurami po kulach)
     { const m = new THREE.Mesh(holeGeo, new THREE.MeshStandardMaterial({ map: holeTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-      m.position.set(p.x, (ground(p.x, p.z) ?? p.y) + 0.03, p.z); m.rotation.x = -Math.PI / 2; m.scale.setScalar(rnd(2.6, 3.4)); scene.add(m); holes.push({ m, t: 0 }); }
+      m.position.set(p.x, (ground(p.x, p.z, p.y) ?? p.y) + 0.03, p.z); m.rotation.x = -Math.PI / 2; m.scale.setScalar(rnd(2.6, 3.4)); scene.add(m); holes.push({ m, t: 0 }); }
     // wstrząs kamery przy bliskim wybuchu
     const dc = camera.position.distanceTo(p); if (dc < 15) { punch.x += (15 - dc) * 0.01 * rnd(0.5, 1); punch.y += rnd(-1, 1) * (15 - dc) * 0.006; }
     // postacie: < 3 m śmierć i urwane kończyny, 3–6 m urwane 1–2 kończyny, 6–10 m przewraca (jak strzał w tułów)
@@ -1064,7 +1064,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
       if (d < 3) {
         die(npc, dir, 'blast');
         blow(3 + Math.floor(rnd(0, 3)), ['legL', 'legR', 'armL', 'armR', 'head'], 11 - d);
-        const g = ground(npc.root.position.x, npc.root.position.z) ?? npc.root.position.y;
+        const g = ground(npc.root.position.x, npc.root.position.z, npc.root.position.y) ?? npc.root.position.y;
         for (let i = 0; i < 4; i++) splat(npc.root.position.x + rnd(-0.6, 0.6), g, npc.root.position.z + rnd(-0.6, 0.6), rnd(0.3, 0.6));
       } else if (d < 6) {
         blow(rnd() < 0.45 ? 2 : 1, ['legL', 'legR', 'armL', 'armR'], 9 - d);
@@ -1152,7 +1152,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     for (const npc of npcs) {
       npc.carCool = Math.max(0, (npc.carCool || 0) - dt);
       if (npc.slide) {          // odrzucone ciało sunie po ziemi
-        const p = npc.root.position, nx = p.x + npc.slide.x * dt, nz = p.z + npc.slide.z * dt, g = ground(nx, nz);
+        const p = npc.root.position, nx = p.x + npc.slide.x * dt, nz = p.z + npc.slide.z * dt, g = ground(nx, nz, p.y);
         if (g !== null && Math.abs(g - p.y) < 0.5) { p.x = nx; p.z = nz; p.y = g; } else npc.slide.set(0, 0, 0);
         npc.slide.multiplyScalar(Math.exp(-dt * 3));
         if (npc.slide.lengthSq() < 0.01) npc.slide = null;

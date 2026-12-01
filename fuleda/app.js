@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
-import { buildMieszkanie, carveScene } from './mieszkanie.js';
+import { buildMieszkanie, carveScene, SPLIT } from './mieszkanie.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 
@@ -155,11 +155,21 @@ async function main() {
 
   // ---- chodzenie po terenie
   let W = S.walk, grid = new Int16Array(walkBuf), gravelTex = null;
-  const ground = (x, z) => {       // three: (x, y w górę, z) ; Blender: y = -z
+  // Drugi poziom siatki (poddasze nad parterem): -32768 = brak piętra w tej komórce, -32767 = zamknięte (ściana, mebel).
+  // ref = wysokość stóp: kto jest wyżej niż SPLIT, chodzi po górnym poziomie (tam, gdzie on istnieje).
+  let grid2 = null;
+  const ground = (x, z, ref) => {       // three: (x, y w górę, z) ; Blender: y = -z
     const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
     if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) return null;
-    const v = grid[iy * W.w + ix];
+    const i = iy * W.w + ix;
+    if (grid2 && ref > SPLIT) { const u = grid2[i]; if (u !== -32768) return u === -32767 ? null : u / 1000; }
+    const v = grid[i];
     return v === -32768 ? null : v / 1000;
+  };
+  const onUpper = (x, z, ref) => {
+    if (!grid2 || !(ref > SPLIT)) return false;
+    const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
+    return ix >= 0 && iy >= 0 && ix < W.w && iy < W.h && grid2[iy * W.w + ix] !== -32768;
   };
   // ---- poprawki świata robione przy wczytaniu (bez zmiany plików data/)
   const grid0 = grid.slice();
@@ -380,6 +390,7 @@ async function main() {
       else if (inPlane(x, by_)) NG[i] = -60;
     }
     W = NW; grid = NG; window.__phantom = phantom;
+    grid2 = new Int16Array(N).fill(-32768);
   }
   const blockSet = (x, by_) => { const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((by_ - W.y0) / W.cell); if (ix >= 0 && iy >= 0 && ix < W.w && iy < W.h) grid[iy * W.w + ix] = -32768; };
   const okolica = OK.buildOkolica({
@@ -389,27 +400,31 @@ async function main() {
       circle(cx, cy, r) { for (let x = cx - r; x <= cx + r; x += W.cell / 2) for (let y = cy - r; y <= cy + r; y += W.cell / 2) if (Math.hypot(x - cx, y - cy) <= r) blockSet(x, y); },
     },
   });
-  // 5) Mieszkanie na piętrze: przedsionek, schody, poddasze (siatka chodzenia dostaje wysokość piętra)
-  const cellSet = (x0, x1, y0, y1, v) => {
+  // 5) Mieszkania: przedsionek, schody, poddasze (górny poziom siatki), parter za prawymi drzwiami (dolny poziom)
+  const cellSet = (x0, x1, y0, y1, v, g = grid) => {
     const i0 = Math.floor((x0 - W.x0) / W.cell), i1 = Math.floor((x1 - W.x0) / W.cell), j0 = Math.floor((y0 - W.y0) / W.cell), j1 = Math.floor((y1 - W.y0) / W.cell);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < W.w && j < W.h) grid[j * W.w + i] = v;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (i >= 0 && j >= 0 && i < W.w && j < W.h) g[j * W.w + i] = v;
   };
   window.__carved = carveScene(envMeshes);
   const managed = new Set();      // komórki ustawione przez mieszkanie (reszta wnętrza domu jest zamknięta)
   const cellIdx = (x, y) => { const i = Math.floor((x - W.x0) / W.cell), j = Math.floor((y - W.y0) / W.cell); return j * W.w + i; };
   const mieszkanie = buildMieszkanie({ scene,
-    setCells: (x0, x1, y0, y1, h) => { cellSet(x0, x1, y0, y1, Math.round(h * 1000)); managed.add(cellIdx(x0, y0)); },
-    blockCells: (x0, x1, y0, y1) => cellSet(x0, x1, y0, y1, -32768) });
+    // poziom 0: dolny (h = wysokość podłogi), poziom 1: poddasze (h = null: brak podłogi, schodzi się na dolny poziom)
+    setCells: (x0, x1, y0, y1, h, lvl = 0) => {
+      if (lvl) { cellSet(x0, x1, y0, y1, h === null ? -32768 : Math.round(h * 1000), grid2); return; }
+      cellSet(x0, x1, y0, y1, Math.round(h * 1000)); managed.add(cellIdx(x0, y0));
+    },
+    blockCells: (x0, x1, y0, y1, lvl = 0) => cellSet(x0, x1, y0, y1, lvl ? -32767 : -32768, lvl ? grid2 : grid) });
   // Wnętrze domu ze sceny nie ma pomieszczeń (to bryła), więc poza wnęką wejścia i mieszkaniem jest zamknięte:
   // ani gracz, ani postacie nie wejdą w ściany.
   for (let x = -6.6; x < 11.7; x += W.cell) for (let y = 6.4; y < 16.5; y += W.cell) {
     const i = cellIdx(x + 0.01, y + 0.01);
     if (managed.has(i)) continue;
-    if (x > 5.05 && x < 7.85 && y < 8.6) continue;                       // wnęka wejścia
+    if (x > 5.1 && x < 7.6 && y < 8.0) continue;                          // schodki we wnęce wejścia (z eksportu sceny)
     grid[i] = -32768;
   }
-  { const k = (x, y) => cellIdx(x, y);
-    mieszkanie.doors.init((x, y) => grid[k(x, y)], (x, y, v) => { grid[k(x, y)] = v; }); }
+  // drzwi: otwarte = podłoga w przejściu, zamknięte = zamknięta komórka (na swoim poziomie siatki)
+  mieszkanie.doors.init((lvl, x, y, h) => { (lvl ? grid2 : grid)[cellIdx(x, y)] = h === null ? (lvl ? -32767 : -32768) : Math.round(h * 1000); });
   const EYE = 1.65, R = 0.18;
   // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.
   const tops = new Float32Array(W.w * W.h).fill(NaN);
@@ -440,10 +455,12 @@ async function main() {
       }
     }
     for (let i = 0; i < N; i++) if (grid[i] === -32768 && !hiF[i] && lo[i] > -1e8) tops[i] = lo[i];
+    // w bryle domu nie ma „szczytów przeszkód”: tam o przejściu decydują tylko podłogi, ściany i stan drzwi
+    for (let x = -6.6; x < 11.7; x += W.cell) for (let y = 6.4; y < 16.5; y += W.cell) tops[cellIdx(x + 0.01, y + 0.01)] = NaN;
   }
   statics.push(...okolica.statics, ...mieszkanie.statics);    // budynki i drzewa okolicy zatrzymują pociski (dopiero po liczeniu szczytów przeszkód)
-  const surface = (x, z) => {        // wysokość, na której można stanąć (grunt albo szczyt niskiej przeszkody)
-    const g = ground(x, z); if (g !== null) return g;
+  const surface = (x, z, ref) => {   // wysokość, na której można stanąć (grunt albo szczyt niskiej przeszkody); ref = stopy
+    const g = ground(x, z, ref); if (g !== null || onUpper(x, z, ref)) return g;
     const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
     if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) return null;
     const t = tops[iy * W.w + ix]; return isNaN(t) ? null : t;
@@ -454,7 +471,7 @@ async function main() {
   let yaw = 0.14, pitch = -0.1;
   const canStand = (x, z) => {
     for (const [dx, dz] of [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]]) {
-      const h = surface(x + dx, z + dz);
+      const h = surface(x + dx, z + dz, feet);
       if (h === null || h - feet > (onGround ? 0.45 : 0.08) || feet - h > 2.5) return false;
     }
     return true;
@@ -479,15 +496,17 @@ async function main() {
       if (canStand(pos.x + hvx * dt, pos.z)) pos.x += hvx * dt; else hvx = 0;
       if (canStand(pos.x, pos.z + hvz * dt)) pos.z += hvz * dt; else hvz = 0;
     }
-    const h = surface(pos.x, pos.z) ?? feet;
+    const h = surface(pos.x, pos.z, feet) ?? feet;
     if (onGround && h < feet - 0.35) { onGround = false; vy = 0; }        // zejście z przeszkody: spadanie
     if (onGround) feet += (h - feet) * Math.min(1, dt * 12);
     else {
       vy -= 9.8 * dt; feet += vy * dt;
       if (feet <= h) { feet = h; vy = 0; onGround = true; }
     }
-    // pod skosami poddasza oczy schodzą niżej (jak przy schylaniu się)
-    camera.position.set(pos.x, feet + Math.max(0.9, Math.min(EYE, mieszkanie.ceilAt(pos.x, -pos.z) - feet - 0.15)), pos.z);
+    // pod skosami poddasza oczy schodzą niżej (jak przy schylaniu się); w środku skok nie przebija sufitu
+    const ceil = mieszkanie.ceilAt(pos.x, -pos.z, feet);
+    if (!onGround && vy > 0 && feet + 1.8 > ceil) vy = 0;
+    camera.position.set(pos.x, feet + Math.max(0.9, Math.min(EYE, ceil - feet - 0.15)), pos.z);
     camera.rotation.set(pitch + fps.punch.x, yaw + fps.punch.y, 0);   // odrzut nie zmienia celu na stałe
   }
 
@@ -682,7 +701,7 @@ async function main() {
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, setView: (x, z, y, p) => { pos.set(x, 0, z); feet = surface(x, z) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
+  window.__dbg = { pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, setView: (x, z, y, p, ref = 0) => { pos.set(x, 0, z); feet = surface(x, z, ref) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';
