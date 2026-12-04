@@ -1,6 +1,6 @@
 // Dwa mieszkania w głównym budynku (układ według szkicu i zdjęć Janka oraz geometrii sceny z Blendera).
-// Lewe drzwi we wnęce: przedsionek ze sceny (ok. 1,6 m), drugie drzwi w jego lewej ścianie i od razu jasne drewniane schody
-// na poddasze: pokój z kominem, aneks kuchenny, łazienka, sypialnia, przybudówka (lukarna) z oknem na drogę, taras.
+// Lewe drzwi we wnęce: zaraz za nimi jasne drewniane schody prosto na poddasze (bez skrętu): otwarte poddasze na całą
+// szerokość domu z pokojem, kominem, aneksem kuchennym, łazienką, sypialnią, przybudówką (lukarna) z oknem na drogę i tarasem.
 // Prawe drzwi (otwarte, jak na nagraniu): przedpokój ze sceny i mieszkanie na parterze: salon, kuchnia, sypialnia.
 // Układ współrzędnych jak w Blenderze: x wzdłuż domu (ściana z tarasem x ≈ 11,55), y od drogi (ściana frontowa y ≈ 6,5) w głąb.
 // Siatka chodzenia ma dwa poziomy: dolny (teren, wnęka, parter, schody) i górny (poddasze, taras), patrz app.js.
@@ -10,18 +10,21 @@ const F = 3.30, FG = 1.20, CG = F - 0.12;          // podłoga poddasza, podłog
 const X0 = 3.97, X1 = 11.53, Y0 = 6.57, Y1 = 16.33;
 const DORMER = [7.64, 11.53];                    // przybudówka (lukarna sceny ma bok na x 7,60): płaski, wyższy sufit
 const DY = 6.88;                                 // jej ściana frontowa (od środka)
-const DTOP = 5.7;                                // sufit w przybudówce
-const SW = 5.30;                                 // ściana między przedsionkiem/sypialnią parteru a klatką schodową
-const ST = [10.5, 12.75, 13.3];                  // schody: pierwszy stopień, koniec biegu, koniec spocznika na górze
+const SX = [5.25, 6.45];                         // klatka schodowa = dawny przedsionek ze sceny (szer. 1,2 m), prosto za lewymi drzwiami
+const SW = SX[0];                                // ściana między klatką schodową a sypialnią parteru
+const ST = [9.5, 12.5, 13.3];                    // schody: pierwszy stopień, koniec biegu (koniec otworu w stropie), koniec spocznika
 const BATH = 13.3;                               // ściana frontowa łazienki na poddaszu
 const GX1 = 11.1, GY0 = 6.9, GY1 = 16.1;         // wewnętrzne lica ścian zewnętrznych parteru (szczyt, front, tył)
 export const SPLIT = F - 0.6;                    // stopy wyżej niż to = poziom poddasza
 
-const inStair = (x, y) => x > X0 - 0.05 && x < SW && y > 9.3 && y < ST[2];
+const inStair = (x, y) => x > SX[0] - 0.05 && x < SX[1] + 0.05 && y > 9.25 && y < ST[1] + 0.05;
+const roofLine = y => Math.min(5.85, 3.68 + (y - 6.5) * 0.89, 3.88 + (16.2 - y) * 0.89);   // kilka cm pod połacią dachu
+// przybudówka: sufit tuż pod dachem lukarny (5,67–5,81 m), lekko wznosi się w głąb i przechodzi w płaski środek poddasza
+const dormerCeil = y => Math.min(5.85, 5.64 + (y - DY) * 0.06);
 // wysokość sufitu (białe skosy poddasza) w danym miejscu
 export function ceilAt(x, y) {
-  let c = Math.min(5.85, 3.68 + (y - 6.5) * 0.89, 3.88 + (16.2 - y) * 0.89);   // kilka cm pod połacią dachu
-  if (x > DORMER[0] && x < DORMER[1] + 0.05 && y >= DY && y < 10) c = Math.max(c, DTOP);
+  let c = roofLine(y);
+  if (x > DORMER[0] && x < DORMER[1] + 0.05 && y >= DY && y < 10.4) c = Math.max(c, dormerCeil(y));
   return c;
 }
 const inside = (x, y) => x > X0 - 0.05 && x < X1 + 0.05 && y > 6.45 && y < Y1 + 0.05;
@@ -43,16 +46,90 @@ const triLoop = (m, fn) => {                     // fn(cx, ch, cy) → true = us
 // Wycina z geometrii sceny wszystko, co leży wewnątrz mieszkań (np. poziome zamknięcie ścian z bali na wysokości 3,8 m),
 // przycina ścianki przedsionka i przedpokoju ze sceny do sufitu parteru, wyjmuje skrzydło lewych drzwi (będzie się obracać)
 // i usuwa ściany, w których są nowe drzwi (budowane od nowa z otworami). Ściany zewnętrzne, okna i dach zostają.
+// Usuwa wybrane trójkąty i dokleja ich kopie przekształcone funkcjami maps (nowe wierzchołki, więc sąsiednie ściany
+// dzielące wierzchołki zostają nietknięte). sel([[x,h,y]×3]) → true = przekształć; map(x, h, y) → [x, h, y].
+const remap = (m, sel, maps) => {
+  const g = m.geometry, A = g.attributes, P = A.position.array, N = A.normal.array, U = A.uv.array, I = g.index.array;
+  const pos = Array.from(P), nor = Array.from(N), uv = Array.from(U), idx = [];
+  let n = 0;
+  for (let t = 0; t < I.length; t += 3) {
+    const v = [I[t], I[t + 1], I[t + 2]];
+    if (!sel(v.map(i => [P[i * 3], P[i * 3 + 1], -P[i * 3 + 2]]))) { idx.push(...v); continue; }
+    n++;
+    for (const f of maps) for (const i of v) {
+      const [x, h, y] = f(P[i * 3], P[i * 3 + 1], -P[i * 3 + 2]);
+      pos.push(x, h, -y); nor.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); uv.push(U[i * 2], U[i * 2 + 1]); idx.push(pos.length / 3 - 1);
+    }
+  }
+  if (!n) return 0;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  g.computeBoundingSphere(); g.computeBoundingBox();
+  return n;
+};
+// Poprawki dachu i ścian sceny, które przebijały do mieszkania na poddaszu
+function fixSceneShell(meshes) {
+  const by = n => meshes.filter(m => m.name === n);
+  const near = (a, b, e = 0.02) => Math.abs(a - b) < e;
+  // 1) czerwona połać od drogi szła w poprzek przybudówki (w środku widać było skośny dach z dachówkami zamiast okien):
+  //    dzielimy ją na część na lewo od lukarny, część za lukarną (od tylnej krawędzi jej dachu, y 8,78) i okap przed nią
+  const K = (8.44 - 3.49) / (11.45 - 5.9), XS = 7.6;
+  for (const m of by('M_roofred')) remap(m,
+    vs => vs.every(([x, h, y]) => (near(x, 5.6) || near(x, 12)) && y > 5.85 && y < 11.56 && h > 3.3),
+    [(x, h, y) => [Math.min(x, XS), h, y],
+     (x, h, y) => { const d = y < 8 ? 8.78 - 6.0 : 0; return [Math.max(x, XS), h + d * K, y + d]; },
+     (x, h, y) => { const d = y > 8 ? 6.86 - 11.55 : 0; return [Math.max(x, XS), h + d * K, y + d]; }]);
+  // 2) poziome zamknięcie ścian z bali na 3,8 m (płyty od sąsiadów po szczyt) przecinało poddasze na wysokości kolan:
+  //    zostaje tylko po stronie sąsiadów
+  for (const m of by('M_logs')) remap(m,
+    vs => vs.every(([, h]) => h > 3.78 && h < 3.82) && Math.max(...vs.map(v => v[0])) > 4.0 && Math.min(...vs.map(v => v[0])) < 4.0,
+    [(x, h, y) => [Math.min(x, 3.95), h, y]]);
+  // 3) szczyt od tarasu: wewnętrzne lico muru (x 11,1–11,2, skośna korona szczytu) wystawało 30–40 cm do pokoju:
+  //    przesunięte tuż za białą ścianę mieszkania
+  for (const m of [...by('M_cream'), ...by('M_logs')]) {
+    const P = m.geometry.attributes.position.array; let ch = 0;
+    for (let i = 0; i < P.length; i += 3) {
+      const x = P[i], h = P[i + 1], y = -P[i + 2];
+      if (x > 11.0 && x < 11.49 && h > F - 0.04 && y > 6.45 && y < 16.6) { P[i] = 11.545; ch++; }
+    }
+    if (ch) { m.geometry.attributes.position.needsUpdate = true; m.geometry.computeBoundingSphere(); }
+  }
+  // 4) boczna deska lukarny (x 7,6) schodziła do 3,85 m, czyli poniżej skosu sufitu: dolna krawędź po linii skosu
+  for (const m of by('M_boards_dark')) {
+    const P = m.geometry.attributes.position.array; let ch = 0;
+    for (let i = 0; i < P.length; i += 3) {
+      const x = P[i], h = P[i + 1], y = -P[i + 2];
+      if (x > 7.57 && x < 7.63 && y > 6.8 && y < 8.75 && h > 3.8 && h < roofLine(y) + 0.02) { P[i + 1] = roofLine(y) + 0.02; ch++; }
+    }
+    if (ch) { m.geometry.attributes.position.needsUpdate = true; m.geometry.computeBoundingSphere(); }
+  }
+  // 5) szczyt od tarasu: w obu otworach zostaje tylko ościeżnica; skrzydło i szybę robi mieszkanie
+  //    (pierwszy otwór: drzwi na taras, drugi: okno, dół zamurowany w buildMieszkanie)
+  let n = 0;
+  for (const m of [...by('M_door_brown'), ...by('M_glass_dimlit')]) n += triLoop(m, (x, h, y) =>
+    x > 11.49 && x < 11.63 && h > 3.36 && h < 5.3 && ((y > 10.98 && y < 11.72) || (y > 12.38 && y < 13.12)));
+  // okno parteru w szczycie (obok tarasu): szyba sceny zastąpiona, rama sceny zaczyna się na nowym parapecie (1,75 m)
+  for (const m of by('M_glass_dimlit')) n += triLoop(m, (x, h, y) => x > 11.49 && x < 11.57 && y > 7.85 && y < 9.05 && h > 1.1 && h < 2.5);
+  for (const m of by('M_white')) n += remap(m,
+    vs => vs.every(([x, h, y]) => x > 11.52 && x < 11.8 && y > 7.75 && y < 9.15 && h > 1.05 && h < 2.45),
+    [(x, h, y) => [x, Math.max(h, 1.75), y]]);
+  // ościeżnica drugiego otworu zaczyna się dopiero na parapecie okna (F + 0,9)
+  for (const m of by('M_door_brown')) n += remap(m,
+    vs => vs.every(([x, h, y]) => x > 11.49 && x < 11.63 && y > 12.27 && y < 13.23 && h > 3.2 && h < 5.4),
+    [(x, h, y) => [x, Math.max(h, F + 0.9), y]]);
+  return n;
+}
+
 export function carveScene(meshes) {
   let removed = 0;
   for (const m of meshes) sceneMat[m.name] ||= m.material;
+  removed += fixSceneShell(meshes);
   const upper = (x, h, y) => {
     const yMin = x > DORMER[0] - 0.09 ? DY + 0.12 : 6.65;            // ściana i okna lukarny zostają
     return x > 4.05 && x < 11.45 && y > yMin && y < 16.25 && h > F + 0.02 && h < ceilAt(x, y) - 0.03;
   };
   const ground = (x, h, y) => h > FG + 0.02 && h < F + 0.03 && (
-    (x > X0 && x < SW - 0.02 && y > 9.32 && y < 16.05) ||               // klatka schodowa i sypialnia parteru
-    (x > SW + 0.02 && x < 6.42 && y > 11.03 && y < 16.05) ||
+    (x > X0 && x < 6.42 && y > 9.32 && y < 16.05) ||                     // dawny przedsionek (teraz klatka schodowa) i sypialnia parteru
     (x > 6.55 && x < GX1 - 0.05 && y > 12.25 && y < GY1 - 0.05) ||       // salon
     (x > 8.65 && x < GX1 - 0.05 && y > GY0 + 0.05 && y < 12.15) ||       // kuchnia
     (x > 7.65 && x < 8.6 && y > GY0 + 0.05 && y < 9.15));
@@ -70,8 +147,9 @@ export function carveScene(meshes) {
       }
       if (ch) { m.geometry.attributes.position.needsUpdate = true; m.geometry.computeBoundingSphere(); }
     }
-    // lewa ściana przedsionka (będą w niej drugie drzwi) i tylna ściana przedpokoju (drzwi do salonu, zamiast płyciny)
-    if (m.name === 'M_logs') removed += triLoop(m, (x, h, y) => (Math.abs(x - SW) < 0.02 && y > 9.19 && y < 10.97 && h > 1.19) || (Math.abs(y - 12.15) < 0.02 && x > 6.45 && x < 8.6 && h > 1.19));
+    // ścianki dawnego przedsionka (teraz klatka schodowa) i tylna ściana przedpokoju (drzwi do salonu, zamiast płyciny)
+    if (m.name === 'M_logs') removed += triLoop(m, (x, h, y) => (x > 5.2 && x < 6.42 && y > 9.31 && y < 11.05 && h > 1.19 && h < 3.7) || (Math.abs(y - 12.15) < 0.02 && x > 6.45 && x < 8.6 && h > 1.19));
+    if (m.name === 'M_hallwall') removed += triLoop(m, (x, h, y) => x > 5.2 && x < 6.42 && y > 9.31 && y < 11.05);
     if (m.name === 'M_hallwall') removed += triLoop(m, (x, h, y) => (Math.abs(y - 12.15) < 0.02 || Math.abs(y - 12.2) < 0.02) && x > 6.4 && x < 8.65);
     if (m.name === 'M_paneling') removed += triLoop(m, (x, h, y) => x > 7.15 && x < 8.05 && y > 12.05 && y < 12.2);
   }
@@ -118,7 +196,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   const tiles = tex(128, 128, (c, w, h) => { c.fillStyle = '#d8d8d4'; c.fillRect(0, 0, w, h); c.strokeStyle = '#a8a8a4'; c.lineWidth = 2; for (let i = 0; i <= w; i += 32) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, h); c.moveTo(0, i); c.lineTo(w, i); c.stroke(); } });
   const TILE = new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.4 });
   const BEAM = M(0x4a3222, { roughness: 0.8 }), LIGHTWOOD = M(0xd9b98a, { roughness: 0.6 }), CAB = M(0x8a5a34, { roughness: 0.6 });
-  const PVC = M(0xf6f6f4, { roughness: 0.4 }), GLASS = new THREE.MeshStandardMaterial({ color: 0x1b2a44, emissive: 0x0b1530, emissiveIntensity: 0.6, roughness: 0.05, transparent: true, opacity: 0.8 });
+  const PVC = M(0xf6f6f4, { roughness: 0.4 }), GLASS = new THREE.MeshStandardMaterial({ color: 0x1b2a44, emissive: 0x0b1530, emissiveIntensity: 0.6, roughness: 0.05, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
   const CURTAIN = M(0xd9c8a6, { roughness: 1, side: THREE.DoubleSide }), BLACK = M(0x141414, { roughness: 0.5 });
   const sofaTex = tex(64, 64, (c, w, h) => { c.fillStyle = '#8b4a2b'; c.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '60,25,10' : '170,90,50'},0.25)`; c.fillRect(Math.random() * w, Math.random() * h, 1, 1); } }, 3, 3);
   const SOFA = new THREE.MeshStandardMaterial({ map: sofaTex, roughness: 1 });
@@ -166,23 +244,23 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   }
   const toF = () => F, toCG = () => CG;
   // ---- poddasze: zewnętrzne ściany od środka (białe), z oknami i drzwiami na taras
-  wall('x', X0, 9.3, Y1, FG);                                                                          // od sąsiadów (klatka schodowa od parteru)
-  wall('y', 9.3, X0, SW, FG);                                                                          // czoło klatki schodowej
-  wall('x', SW, Y0, ST[1], F);                                                                         // klatka schodowa / aneks kuchenny
-  wall('y', Y0, SW, DORMER[0], F);                                                                     // frontowa pod skosem
-  wall('y', DY, DORMER[0], X1, F, [[8.72, 10.88, 4.46, 5.46]], WHITE, () => DTOP);                     // ściana przybudówki z oknem
-  wall('x', X1, Y0, Y1, F, [[10.3, 11.3, F - 0.1, F + 2.15], [12.1, 13.0, F + 0.9, F + 2.0]]);        // od tarasu: drzwi i okno kwadratowe
-  wall('y', Y1, X0, X1, F);                                                                           // tylna (skos)
-  // przybudówka: boczna ścianka pod płaskim sufitem (od środka, kilka cm od boku lukarny sceny)
-  wall('x', DORMER[0], DY, 10, y => ceilAt(DORMER[0] - 0.01, y), [], WHITE, y => ceilAt(DORMER[0] + 0.01, y));
+  // Poddasze jest otwarte na całą szerokość domu (od ściany sąsiadów po szczyt), bez ścianek klatki schodowej.
+  wall('x', X0, 9.3, Y1, FG);                                                                          // od sąsiadów (parter i poddasze)
+  wall('x', X0, Y0, 9.3, F);
+  wall('y', Y0, X0, DORMER[0], F, [], BOAZ);                                                           // frontowa ścianka kolankowa (boazeria)
+  wall('y', DY, DORMER[0], X1, F, [[8.72, 10.88, 4.46, 5.46]], WHITE, () => dormerCeil(DY));           // ściana przybudówki z oknem
+  wall('x', X1, Y0, Y1, F, [[10.9, 11.8, F - 0.1, F + 2.08], [12.3, 13.2, F + 0.9, F + 2.0]]);        // od tarasu: drzwi i okno (jak w modelu sceny)
+  wall('y', Y1, X0, X1, F, [], BOAZ);                                                                 // tylna ścianka kolankowa (boazeria)
+  // przybudówka: boczna ścianka między skosem a sufitem przybudówki (od środka, kilka cm od boku lukarny sceny)
+  wall('x', DORMER[0], DY, 10.4, y => ceilAt(DORMER[0] - 0.01, y), [], WHITE, y => ceilAt(DORMER[0] + 0.01, y));
   // łazienka (drzwi przesuwne) i sypialnia (drzwi przesuwne z jasnego drewna)
   wall('y', BATH, X0, 6.85, F, [[5.5, 6.5, F - 0.1, F + 2.05]]);
   wall('x', 6.85, 13.07, Y1, F);
   wall('y', 13.07, 6.85, X1, F, [[8.26, 9.55, F - 0.1, F + 2.05]]);
-  // ---- parter: przedsionek, klatka schodowa, mieszkanie za prawymi drzwiami
-  wall('x', SW, 9.3, 10.95, FG, [[9.45, 10.3, FG - 0.1, FG + 2.05]], LOGS, toF);                      // lewa ściana przedsionka z drugimi drzwiami
-  wall('x', SW, 10.95, ST[2], FG, [], WHITE, toF);                                                    // klatka / sypialnia parteru
-  wall('y', ST[2], X0, SW, FG, [], WHITE, toF);
+  // ---- parter: klatka schodowa (dawny przedsionek), mieszkanie za prawymi drzwiami
+  wall('x', SW, 9.3, ST[2], FG, [], WHITE, toF);                                                      // klatka / sypialnia parteru
+  wall('y', 9.3, X0, SW, FG, [], WHITE, toF);                                                         // front sypialni parteru
+  wall('y', ST[2], SW, 6.475, FG, [], WHITE, toCG);                                                   // pod spocznikiem, od sypialni
   wall('y', 12.15, 6.5, 8.55, FG, [[7.2, 8.0, FG - 0.1, FG + 2.05]], HALLWALL, toCG);                // przedpokój: tylna ściana z drzwiami do salonu
   wall('y', 12.2, 6.45, 8.65, FG, [[7.2, 8.0, FG - 0.1, FG + 2.05]], WHITE, toCG);
   wall('x', 6.475, 12.2, GY1, FG, [[14.5, 15.25, FG - 0.1, FG + 2.05]], WHITE, toCG);                 // salon / sypialnia
@@ -191,13 +269,13 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   wall('y', 9.15, 7.65, 8.65, FG, [], WHITE, toCG);                                                    // kuchnia / przedpokój
   wall('x', 8.65, 9.15, 12.2, FG, [], WHITE, toCG);
   wall('y', 12.2, 8.65, GX1, FG, [[9.45, 10.3, FG - 0.1, FG + 2.15]], WHITE, toCG);                   // kuchnia / salon (przejście)
-  wall('x', GX1, GY0, GY1, FG, [[7.9, 9.0, 1.2, 2.4]], WHITE, toCG);                                   // szczyt z oknem
+  wall('x', GX1, GY0, GY1, FG, [[7.9, 9.0, 1.75, 2.4]], WHITE, toCG);                                  // szczyt z oknem (parapet 0,55 m nad podłogą)
   wall('y', GY1, X0, GX1, FG, [], WHITE, toCG);                                                        // tył
 
   // ---- sufit poddasza: siatka wysokości (skosy, płaski środek, przybudówka); linie siatki dokładnie na krawędziach lukarny
   {
     const axis = (a, b, extra) => { const v = new Set(extra.map(e => +e.toFixed(4))); for (let i = 0; i <= 80; i++) v.add(+(a + (b - a) * i / 80).toFixed(4)); return [...v].filter(t => t >= a && t <= b).sort((p, q) => p - q); };
-    const xs = axis(X0, X1, [DORMER[0], DORMER[0] + 0.002]), ys = axis(Y0, Y1, [DY - 0.002, DY, 10 - 0.002, 10]);
+    const xs = axis(X0, X1, [DORMER[0], DORMER[0] + 0.002]), ys = axis(Y0, Y1, [DY - 0.002, DY, 10.4 - 0.002, 10.4]);
     const nx = xs.length, pos = [], idx = [];
     for (const y of ys) for (const x of xs) pos.push(x, ceilAt(x, y), -y);
     for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.push(a, c, b, b, c, d); }
@@ -210,7 +288,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     o.position.copy(a).add(b).multiplyScalar(0.5); o.lookAt(b); grp.add(o); return o;
   };
   const yFlatRoad = 6.5 + (5.85 - 3.68) / 0.89, yFlatBack = 16.2 - (5.85 - 3.88) / 0.89;
-  for (let x = 5.55; x < X1; x += 0.95) {
+  for (let x = 4.6; x < X1; x += 0.95) {
     if (!(x > DORMER[0] - 0.1 && x < DORMER[1] + 0.1)) beam(P(x, ceilAt(x, 6.7) - 0.07, 6.7), P(x, 5.78, yFlatRoad));
     beam(P(x, 5.78, yFlatBack), P(x, ceilAt(x, 16.25) - 0.07, 16.25));
   }
@@ -224,31 +302,38 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     const o = new THREE.Mesh(g, m); o.position.copy(P((x0 + x1) / 2, h, (y0 + y1) / 2)); o.receiveShadow = true; grp.add(o); if (!down) statics.push(o);
     return o;
   };
-  plane(SW, X1, Y0, BATH, F, FLOOR); plane(6.85, X1, BATH, Y1, F, FLOOR); plane(X0, 6.85, BATH, Y1, F + 0.002, TILE, 2);
+  // poddasze: deski wszędzie poza otworem nad schodami, płytki w łazience
+  plane(X0, SX[0], Y0, BATH, F, FLOOR); plane(SX[1], X1, Y0, BATH, F, FLOOR); plane(SX[0], SX[1], Y0, 9.3, F, FLOOR); plane(SX[0], SX[1], ST[1], BATH, F + 0.002, FLOOR);
+  plane(6.85, X1, BATH, Y1, F, FLOOR); plane(X0, 6.85, BATH, Y1, F + 0.002, TILE, 2);
   plane(7.65, GX1, GY0, 9.15, FG + 0.002, TILE, 2); plane(8.65, GX1, 9.15, 12.2, FG + 0.002, TILE, 2);                 // kuchnia
-  plane(6.475, GX1, 12.2, GY1, FG + 0.002, FLOOR2); plane(X0, 6.475, ST[2], GY1, FG + 0.002, FLOOR2); plane(SW, 6.45, 10.97, ST[2], FG + 0.002, FLOOR2);
-  plane(SW, GX1, 9.3, GY1, CG, WHITE, 1, true); plane(7.65, GX1, GY0, 9.3, CG, WHITE, 1, true); plane(X0, SW, ST[2], GY1, CG, WHITE, 1, true);
+  plane(6.475, GX1, 12.2, GY1, FG + 0.002, FLOOR2); plane(X0, SW, 9.3, GY1, FG + 0.002, FLOOR2); plane(SW, 6.475, ST[2], GY1, FG + 0.002, FLOOR2);
+  // sufity parteru (bez otworu nad schodami)
+  plane(SX[1], GX1, 9.3, GY1, CG, WHITE, 1, true); plane(7.65, GX1, GY0, 9.3, CG, WHITE, 1, true); plane(X0, SW, 9.3, GY1, CG, WHITE, 1, true); plane(SW, 6.475, ST[2], GY1, CG, WHITE, 1, true);
 
-  // ---- schody: jasne drewno, spocznik za drugimi drzwiami, 12 stopni wzdłuż ściany sąsiadów, poręcz, lampka na ścianie
-  { const n = 12, d = (ST[1] - ST[0]) / n, hs = (F - FG) / n, xa = X0 + 0.02, xb = SW - 0.03;
-    plane(xa, xb, 9.32, ST[0], FG + 0.003, LIGHTWOOD);
-    for (let i = 0; i < n; i++) box(xa, xb, FG, FG + hs * (i + 1), ST[0] + d * i, ST[0] + d * (i + 1), LIGHTWOOD);
-    box(xa, xb, FG, F, ST[1], ST[2] - 0.02, LIGHTWOOD);                                                    // spocznik na górze
-    beam(P(X0 + 0.06, FG + 0.95, ST[0] - 0.1), P(X0 + 0.06, F + 0.95, ST[1] + 0.1), 0.05, 0.05, LIGHTWOOD); // poręcz
-    for (const [y0, y1] of [[9.45, 10.3]]) {                                                               // ościeżnica drugich drzwi
-      for (const yy of [y0, y1]) box(SW - 0.06, SW + 0.06, FG, FG + 2.1, yy - 0.03, yy + 0.03, LIGHTWOOD, false);
-      box(SW - 0.06, SW + 0.06, FG + 2.05, FG + 2.12, y0 - 0.03, y1 + 0.03, LIGHTWOOD, false);
+  // ---- schody: jasne drewno, prosto od lewych drzwi w głąb domu (12 stopni), poręcz na ścianie, lampka
+  { const n = 12, d = (ST[1] - ST[0]) / n, hs = (F - FG) / n, xa = SX[0] + 0.02, xb = SX[1] - 0.02;
+    plane(xa, xb, 9.31, ST[0], FG + 0.003, LIGHTWOOD);                                                     // próg za drzwiami
+    for (let i = 0; i < n; i++) {
+      box(xa, xb, FG, FG + hs * (i + 1) - 0.03, ST[0] + d * i, ST[0] + d * (i + 1), LIGHTWOOD);
+      box(xa - 0.005, xb + 0.005, FG + hs * (i + 1) - 0.03, FG + hs * (i + 1), ST[0] + d * i - 0.025, ST[0] + d * (i + 1), CAB);   // stopnica z noskiem
     }
+    box(xa, xb, FG, F, ST[1], ST[2] - 0.02, LIGHTWOOD);                                                    // spocznik na górze
+    beam(P(SX[0] + 0.05, FG + 0.92, ST[0] - 0.1), P(SX[0] + 0.05, F + 0.92, ST[1] + 0.05), 0.05, 0.05, CAB); // poręcz na ścianie
+    for (const y of [ST[0] + 0.4, ST[1] - 0.3]) box(SX[0], SX[0] + 0.05, FG + 0.9 + (F - FG) * (y - ST[0]) / (ST[1] - ST[0]) - 0.05, FG + 0.9 + (F - FG) * (y - ST[0]) / (ST[1] - ST[0]), y - 0.02, y + 0.02, BLACK, false);
+    // czoło stropu wokół otworu (zakrywa styk ścian parteru z podłogą poddasza)
+    box(SX[0] - 0.02, SX[1] + 0.02, CG - 0.04, F + 0.02, 9.28, 9.34, LIGHTWOOD, false);
+    box(SX[1] - 0.03, SX[1] + 0.03, CG - 0.04, F + 0.02, 9.3, ST[1], LIGHTWOOD, false);
+    box(SX[0] - 0.03, SX[0] + 0.03, CG - 0.04, F + 0.02, 9.3, ST[1], LIGHTWOOD, false);
     for (const [x0, x1] of [[7.2, 8.0]]) {                                                                  // ościeżnica drzwi do salonu
       for (const xx of [x0, x1]) box(xx - 0.03, xx + 0.03, FG, FG + 2.1, 12.12, 12.23, LIGHTWOOD, false);
       box(x0 - 0.03, x1 + 0.03, FG + 2.05, FG + 2.12, 12.12, 12.23, LIGHTWOOD, false);
     }
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xffd060, emissiveIntensity: 1.6 }));
-    lamp.position.copy(P(X0 + 0.08, FG + 2.4, 11.0)); grp.add(lamp);
+    lamp.position.copy(P(SX[0] + 0.08, FG + 2.5, 10.4)); grp.add(lamp);
   }
   const lights = [];
   const light = (x, h, y, c, i, d, decay = 1.4) => { const l = new THREE.PointLight(c, i, d, decay); l.position.copy(P(x, h, y)); scene.add(l); lights.push(l); return l; };
-  light(4.6, FG + 2.3, 11.0, 0xffd9a0, 2.2, 6);                                                        // klatka schodowa
+  light(5.85, FG + 2.4, 10.4, 0xffd9a0, 2.2, 6);                                                       // klatka schodowa
   light(8.6, 5.4, 11.3, 0xfff0d8, 3.2, 12, 1.2);                                                        // pokój na poddaszu
   cyl(8.6, 11.3, 5.45, 5.85, 0.006, BLACK); { const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0xf5e6c8, emissive: 0xffd8a0, emissiveIntensity: 0.6, side: THREE.DoubleSide })); shade.position.copy(P(8.6, 5.38, 11.3)); grp.add(shade); }
   light(8.8, CG - 0.3, 13.6, 0xffe2b8, 2.4, 7);                                                         // parter: salon i kuchnia
@@ -257,42 +342,60 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   function shadeMat() { return new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffd8a0, emissiveIntensity: 0.9 }); }
 
   // ---- okno na drogę w przybudówce: białe PCV, potrójne, drewniany parapet-blat, nad nim boazeria, beżowe zasłony
-  { const y = DY + 0.02, h0 = 4.46, h1 = 5.46, xa = 8.72, xb = 10.88;
+  // trzy pionowe okna lukarny jak w modelu sceny: wąskie po bokach (x 8,72–9,20 i 10,40–10,88), kwadratowe pośrodku
+  { const y = DY + 0.02, h0 = 4.46, h1 = 5.46, xa = 8.72, xb = 10.88, top = dormerCeil(DY);
     box(xa - 0.1, xb + 0.1, h0 - 0.04, h0, DY, DY + 0.42, CAB);                                        // parapet-blat
     const gl = new THREE.Mesh(new THREE.PlaneGeometry(xb - xa, h1 - h0), GLASS); gl.position.copy(P((xa + xb) / 2, (h0 + h1) / 2, y + 0.01)); grp.add(gl);
-    for (let k = 0; k <= 3; k++) { const x = xa + (xb - xa) * k / 3; box(x - 0.04, x + 0.04, h0, h1, y, y + 0.07, PVC, false); }
+    for (const x of [xa, 9.25, 10.35, xb]) box(x - 0.05, x + 0.05, h0, h1, y, y + 0.07, PVC, false);
     for (const h of [h0, h1]) box(xa, xb, h - 0.04, h + 0.04, y, y + 0.07, PVC, false);
-    const bz = new THREE.Mesh(new THREE.PlaneGeometry(DORMER[1] - DORMER[0], DTOP - 0.02 - h1 - 0.04), BOAZ); bz.position.copy(P((DORMER[0] + DORMER[1]) / 2, (h1 + 0.04 + DTOP - 0.02) / 2, y + 0.005)); grp.add(bz);
+    for (const x of [8.96, 10.64]) box(x - 0.02, x + 0.02, h0 + 0.42, h0 + 0.5, y + 0.07, y + 0.09, M(0xb8bcc0, { metalness: 0.6 }), false);   // klamki
+    const bz = new THREE.Mesh(new THREE.PlaneGeometry(DORMER[1] - DORMER[0], top - 0.02 - h1 - 0.04), BOAZ); bz.position.copy(P((DORMER[0] + DORMER[1]) / 2, (h1 + 0.04 + top - 0.02) / 2, y + 0.005)); grp.add(bz);
     box(xa - 0.4, xb + 0.4, h1 + 0.06, h1 + 0.09, y + 0.1, y + 0.13, BLACK, false);                     // drążek na zasłony
     for (const x of [xa - 0.25, xb + 0.25]) { const c = new THREE.Mesh(new THREE.PlaneGeometry(0.45, h1 + 0.06 - F - 0.05), CURTAIN); c.position.copy(P(x, (h1 + 0.06 + F + 0.05) / 2, y + 0.14)); grp.add(c); }
+    box(8.9, 10.7, F + 0.12, F + 0.68, DY + 0.02, DY + 0.1, M(0xe8e8e4, { roughness: 0.5 }), false);    // kaloryfer pod blatem
   }
-  // ---- drzwi przeszklone i okno kwadratowe na taras: szeroka drewniana rama, parapet
-  { const x = X1 - 0.02;
-    const glass = (y0, y1, h0, h1) => { const g = new THREE.Mesh(new THREE.PlaneGeometry(y1 - y0, h1 - h0), GLASS); g.position.copy(P(x + 0.03, (h0 + h1) / 2, (y0 + y1) / 2)); g.rotation.y = Math.PI / 2; grp.add(g); };
-    glass(12.1, 13.0, F + 0.9, F + 2.0);
-    for (const [y0, y1, h0, h1] of [[10.3, 11.3, F, F + 2.12], [12.1, 13.0, F + 0.9, F + 2.0]]) {
+  // ---- drzwi przeszklone i okno na taras (otwory jak w modelu sceny): szeroka drewniana rama, parapet, firanka
+  { const x = X1 - 0.02, CREAM = sceneMat.M_cream ?? WHITE, FRAME = sceneMat.M_door_brown ?? CAB;
+    const glass = (y0, y1, h0, h1, xx = x + 0.03) => { const g = new THREE.Mesh(new THREE.PlaneGeometry(y1 - y0, h1 - h0), GLASS); g.position.copy(P(xx, (h0 + h1) / 2, (y0 + y1) / 2)); g.rotation.y = Math.PI / 2; grp.add(g); };
+    glass(12.3, 13.2, F + 0.9, F + 2.0);
+    for (const [y0, y1, h0, h1] of [[10.9, 11.8, F, F + 2.08], [12.3, 13.2, F + 0.9, F + 2.0]]) {
       for (const yy of [y0, y1]) box(x - 0.06, x + 0.02, h0, h1, yy - 0.06, yy + 0.06, CAB, false);
       for (const hh of [h0 + 0.03, h1]) box(x - 0.06, x + 0.02, hh - 0.06, hh + 0.03, y0, y1, CAB, false);
     }
-    box(x - 0.25, x, F + 0.86, F + 0.9, 12.0, 13.1, CAB);                                              // parapet
-    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 2.2), CURTAIN); c.position.copy(P(x - 0.12, F + 1.1, 9.95)); c.rotation.y = Math.PI / 2; grp.add(c);
+    box(x, x + 0.01, F + 1.42, F + 1.48, 12.3, 13.2, CAB, false);                                     // szczeblina
+    // okno w miejscu drugich drzwi ze sceny: dół zamurowany od zewnątrz (tynk elewacji), z zewnątrz rama i parapet
+    box(11.535, 11.565, 3.28, F + 0.9, 12.3, 13.2, CREAM);
+    box(11.535, 11.6, F + 2.0, 5.38, 12.3, 13.2, CREAM, false);
+    box(11.54, 11.62, F + 0.86, F + 0.92, 12.25, 13.25, FRAME, false);                                // parapet zewnętrzny
+    box(11.54, 11.6, F + 1.42, F + 1.48, 12.3, 13.2, FRAME, false);
+    box(x - 0.25, x, F + 0.86, F + 0.9, 12.2, 13.3, CAB);                                              // parapet
+    box(x - 0.2, x - 0.12, F + 0.12, F + 0.66, 12.4, 13.1, M(0xe8e8e4, { roughness: 0.5 }), false);  // kaloryfer
+    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 2.2), CURTAIN); c.position.copy(P(x - 0.12, F + 1.1, 10.55)); c.rotation.y = Math.PI / 2; grp.add(c);
+    const c2 = c.clone(); c2.scale.set(0.8, 0.62, 1); c2.position.copy(P(x - 0.12, F + 1.4, 13.5)); grp.add(c2);
   }
 
   // ---- poddasze: aneks kuchenny (pod skosem od drogi), kredens przeszklony, słupek, stół z krzesłami, filar komina
-  const KX = SW + 0.01;
-  box(KX, KX + 0.6, F, F + 0.9, 7.15, 8.3, CAB); box(KX, KX + 0.62, F + 0.9, F + 0.94, 7.15, 8.3, M(0xe8dcc0));          // blat
-  { const sink = box(KX + 0.09, KX + 0.49, F + 0.85, F + 0.95, 7.45, 7.95, M(0xc8ccd0, { metalness: 0.7, roughness: 0.3 })); sink.position.y -= 0.03; }
-  box(KX, KX + 0.61, F + 0.05, F + 0.85, 7.95, 8.28, M(0xf2f2f2));                                                     // niska lodówka
-  for (const y of [7.35, 7.65]) cyl(KX + 0.34, y, F + 0.94, F + 0.95, 0.09, BLACK);                                    // płyta grzejna
-  box(KX, KX + 0.44, F, F + 1.9, 8.36, 10.5, CAB);                                                                     // kredens
-  for (const y of [8.4, 9.45]) { const gl = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.8), new THREE.MeshStandardMaterial({ color: 0x9fb8c0, transparent: true, opacity: 0.35, roughness: 0.05 })); gl.position.copy(P(KX + 0.445, F + 1.4, y + 0.53)); gl.rotation.y = Math.PI / 2; grp.add(gl); }
-  box(KX, KX + 0.45, F, F + 2.0, 10.55, 11.25, LIGHTWOOD);                                                            // szafa na ubrania
-  box(KX, KX + 0.45, F, F + 0.9, 11.3, 11.95, CAB);                                                                   // szafka na buty
+  // aneks kuchenny w lewym przednim rogu (dawniej za ścianką klatki): blat pod skosem od drogi, niska lodówka,
+  // przy ścianie sąsiadów kredens przeszklony, szafa i szafka na buty z lustrem
+  const KX = X0 + 0.01, TOP = M(0xe8dcc0), STEEL = M(0xc8ccd0, { metalness: 0.7, roughness: 0.3 });
+  box(KX, 5.2, F, F + 0.88, 7.55, 8.15, CAB); box(KX, 5.22, F + 0.88, F + 0.92, 7.53, 8.17, TOP);                     // blat
+  { const sink = box(4.2, 4.65, F + 0.84, F + 0.93, 7.65, 8.05, STEEL); sink.position.y -= 0.03; cyl(4.42, 7.62, F + 0.92, F + 1.15, 0.015, STEEL); }
+  for (const x of [4.85, 5.08]) cyl(x, 7.85, F + 0.92, F + 0.93, 0.09, BLACK);                                          // płyta grzejna
+  for (let x = 4.05; x < 5.1; x += 0.39) box(x + 0.02, x + 0.37, F + 0.1, F + 0.8, 8.15, 8.16, M(0x9a6a40), false);   // fronty szafek
+  box(5.26, 5.86, F + 0.04, F + 0.86, 7.58, 8.14, M(0xf2f2f2));                                                     // niska lodówka
+  box(5.5, 5.62, F + 0.92, F + 1.25, 7.9, 8.02, M(0x3a6a8a)); cyl(4.7, 7.7, F + 0.92, F + 1.1, 0.06, M(0xb83a2a));      // czajnik i garnek
+  box(KX, KX + 0.44, F, F + 1.9, 9.45, 10.95, CAB);                                                                   // kredens
+  for (const y of [9.5, 10.22]) { const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.8), new THREE.MeshStandardMaterial({ color: 0x9fb8c0, transparent: true, opacity: 0.35, roughness: 0.05 })); gl.position.copy(P(KX + 0.445, F + 1.4, y + 0.36)); gl.rotation.y = Math.PI / 2; grp.add(gl); }
+  for (const [y, c] of [[9.6, 0xf0f0f0], [9.85, 0xd8c070], [10.3, 0xf0f0f0], [10.55, 0x7aa0c0]]) cyl(KX + 0.22, y, F + 1.12, F + 1.3, 0.07, M(c));   // naczynia za szybą
+  box(KX, KX + 0.5, F, F + 2.0, 11.0, 11.7, LIGHTWOOD);                                                               // szafa na ubrania
+  box(KX, KX + 0.4, F, F + 0.9, 11.75, 12.4, CAB);                                                                    // szafka na buty
+  { const mi = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), new THREE.MeshStandardMaterial({ color: 0xdfeef6, emissive: 0x3a4a58, metalness: 0.2, roughness: 0.08 })); mi.position.copy(P(X0 + 0.02, F + 1.5, 12.08)); mi.rotation.y = Math.PI / 2; grp.add(mi); }
+  box(4.05, 5.0, F, F + 0.8, 12.85, 13.23, LIGHTWOOD);                                                                // komoda przy łazience
   box(6.2, 6.34, F, ceilAt(6.27, 8.6), 8.53, 8.67, BEAM);                                                              // drewniany słupek nośny
   box(7.74, 8.67, F + 0.72, F + 0.76, 6.96, 8.25, CAB);                                                                // stół
   for (const [x, y] of [[7.8, 7.02], [8.6, 7.02], [7.8, 8.19], [8.6, 8.19]]) box(x - 0.03, x + 0.03, F, F + 0.72, y - 0.03, y + 0.03, CAB, false);
   for (const [x, y] of [[7.4, 7.3], [7.4, 7.9], [9.0, 7.3], [9.0, 7.9]]) { box(x - 0.21, x + 0.21, F + 0.44, F + 0.48, y - 0.21, y + 0.21, CAB, false); for (const dx of [-0.17, 0.17]) for (const dy of [-0.17, 0.17]) box(x + dx - 0.02, x + dx + 0.02, F, F + 0.44, y + dy - 0.02, y + dy + 0.02, CAB, false); box(x + (x < 8 ? -0.2 : 0.18) - 0.02, x + (x < 8 ? -0.18 : 0.2), F + 0.48, F + 0.95, y - 0.2, y + 0.2, CAB, false); }
-  box(7.14, 8.84, F, ceilAt(8, 9.8), 9.37, 10.26, WHITE);                                                             // filar komina
+  box(7.45, 8.84, F, ceilAt(8, 9.8), 9.37, 10.26, WHITE);                                                             // filar komina
   // część dzienna: kanapa narożna (rdzawa tkanina, drewniana podstawa), półki pod skosem, telewizor, stolik, kanapa morska
   box(10.75, 11.5, F, F + 0.1, 7.0, 9.1, LIGHTWOOD); box(10.75, 11.5, F + 0.1, F + 0.45, 7.0, 9.1, SOFA); box(11.3, 11.5, F + 0.45, F + 0.85, 7.0, 9.1, SOFA);
   box(9.95, 10.75, F, F + 0.1, 8.42, 9.1, LIGHTWOOD); box(9.95, 10.75, F + 0.1, F + 0.45, 8.42, 9.1, SOFA); box(9.95, 10.75, F + 0.45, F + 0.8, 8.95, 9.1, SOFA);
@@ -303,13 +406,12 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   box(9.65, 10.45, F + 0.47, F + 0.98, 7.2, 7.26, BLACK); box(9.95, 10.15, F + 0.45, F + 0.47, 7.15, 7.35, BLACK);    // telewizor
   box(9.95, 10.6, F + 0.4, F + 0.44, 9.4, 10.05, M(0xd8c8a8)); for (const [x, y] of [[10.0, 9.45], [10.55, 9.45], [10.0, 10.0], [10.55, 10.0]]) cyl(x, y, F, F + 0.4, 0.02, BLACK);
   box(9.85, 11.35, F, F + 0.42, 12.12, 12.95, SEA); box(9.85, 11.35, F + 0.42, F + 0.85, 12.8, 12.97, SEA); for (const x of [9.85, 11.25]) box(x, x + 0.1, F, F + 0.6, 12.12, 12.95, SEA);
-  box(6.97, 7.97, F, F + 2.0, 12.4, 13.0, LIGHTWOOD);                                                                // wąska wysoka szafa
   // łazienka: prysznic z zasłonką, umywalka z lustrem, sedes; drzwi przesuwne
   box(X0 + 0.01, 5.0, F, F + 0.08, BATH + 0.07, 14.4, M(0xf4f4f4));
   { const c = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.95), new THREE.MeshStandardMaterial({ color: 0xbfd8e8, transparent: true, opacity: 0.85, side: THREE.DoubleSide })); c.position.copy(P(4.48, F + 1.05, 14.4)); grp.add(c);
     cyl(4.25, 13.6, F + 1.7, F + 2.0, 0.015, M(0xc8ccd0, { metalness: 0.8 })); }
   box(6.4, 6.84, F, F + 0.82, 14.0, 14.7, M(0xf4f4f4)); { const b = cyl(6.62, 14.35, F + 0.82, F + 0.86, 0.2, M(0xe8eef2)); b.scale.x = 0.7; }
-  { const mi = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.5), new THREE.MeshStandardMaterial({ color: 0xcfe0ea, metalness: 0.9, roughness: 0.05 })); mi.position.copy(P(6.83, F + 1.35, 14.35)); mi.rotation.y = Math.PI / 2; grp.add(mi); }
+  { const mi = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.5), new THREE.MeshStandardMaterial({ color: 0xdfeef6, emissive: 0x3a4a58, metalness: 0.2, roughness: 0.08 })); mi.position.copy(P(6.83, F + 1.35, 14.35)); mi.rotation.y = -Math.PI / 2; grp.add(mi); }
   box(6.6, 6.84, F + 0.35, F + 0.8, 14.95, 15.45, M(0xf4f4f4)); { const t = cyl(6.45, 15.2, F, F + 0.42, 0.2, M(0xf4f4f4)); t.scale.z = 1.4; }
   // sypialnia: dwa łóżka, stolik na kółkach, szafa z półkami pod skosem; drzwi przesuwne
   for (const [x0, x1, y0, y1] of [[7.05, 7.95, 13.5, 15.7], [8.6, 10.5, 15.2, 16.25]]) { box(x0, x1, F, F + 0.3, y0, y1, LIGHTWOOD); box(x0 + 0.03, x1 - 0.03, F + 0.3, F + 0.48, y0 + 0.03, y1 - 0.03, M(0xe8e4da)); }
@@ -342,7 +444,97 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   box(X0 + 0.03, 5.65, G, G + 0.35, 14.2, GY1 - 0.02, LIGHTWOOD); box(X0 + 0.06, 5.62, G + 0.35, G + 0.55, 14.25, GY1 - 0.05, M(0xe8e4da));
   box(X0 + 0.03, 5.65, G, G + 0.95, GY1 - 0.1, GY1 - 0.02, LIGHTWOOD);
   box(5.7, 6.1, G, G + 0.5, 15.6, GY1 - 0.02, CAB);
-  box(SW + 0.05, 6.42, G, G + 2.0, 11.0, 11.6, CAB);
+  box(X0 + 0.03, X0 + 0.63, G, G + 2.0, 9.45, 10.85, CAB);                                                       // szafa przy ścianie sąsiadów
+  box(X0 + 0.03, X0 + 0.5, G, G + 0.75, 12.2, 13.2, LIGHTWOOD);                                                 // komoda
+  // okno w szczycie kuchni (obok tarasu): w modelu sceny zaczynało się przy podłodze parteru i wyglądało jak drzwi;
+  // dół otworu zamurowany (z zewnątrz tynk elewacji), parapet 0,55 m nad podłogą, rama, szyba
+  { const CREAM = sceneMat.M_cream ?? WHITE, h0 = 1.75, h1 = 2.4, y0 = 7.9, y1 = 9.0;
+    box(11.12, 11.561, 1.2, h0, y0 - 0.005, y1 + 0.005, CREAM);
+    box(11.5, 11.62, h0 - 0.05, h0, y0 - 0.05, y1 + 0.05, PVC, false);                                         // parapet zewnętrzny
+    box(GX1 - 0.18, GX1 + 0.02, h0 - 0.04, h0, y0 - 0.06, y1 + 0.06, CAB);                                      // parapet wewnętrzny
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(y1 - y0, h1 - h0), GLASS); g.position.copy(P(11.525, (h0 + h1) / 2, (y0 + y1) / 2)); g.rotation.y = -Math.PI / 2; grp.add(g);
+  }
+  // okno kuchni od drogi: rama i szyba
+  { const h0 = 1.55, h1 = 2.85, x0 = 8.95, x1 = 10.75, y = 6.72;
+    for (const x of [x0 + 0.03, (x0 + x1) / 2, x1 - 0.03]) box(x - 0.03, x + 0.03, h0, h1, y - 0.04, y + 0.04, PVC, false);
+    for (const h of [h0 + 0.03, h1 - 0.03]) box(x0, x1, h - 0.03, h + 0.03, y - 0.04, y + 0.04, PVC, false);
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, h1 - h0), GLASS); g.position.copy(P((x0 + x1) / 2, (h0 + h1) / 2, y)); g.rotation.y = Math.PI; grp.add(g);
+    box(x0 - 0.05, x1 + 0.05, h0 - 0.04, h0, GY0 - 0.02, GY0 + 0.16, CAB);
+  }
+
+  // ---- detale poddasza: balustrada wokół otworu schodów, listwy, obrazy, rośliny, dywany, lampy, zegar
+  {
+    const RAIL = LIGHTWOOD, rh = F + 0.95, bal = [];
+    const rail = (x0, x1, y0, y1) => {                    // poręcz z tralkami wzdłuż odcinka (x stałe albo y stałe)
+      box(x0 - 0.03, x1 + 0.03, rh - 0.05, rh, y0 - 0.03, y1 + 0.03, RAIL, false);
+      box(x0 - 0.02, x1 + 0.02, F + 0.02, F + 0.08, y0 - 0.02, y1 + 0.02, RAIL, false);
+      const len = Math.max(x1 - x0, y1 - y0), n = Math.round(len / 0.12);
+      for (let i = 1; i < n; i++) { const k = i / n; bal.push([x0 + (x1 - x0) * k, y0 + (y1 - y0) * k]); }
+    };
+    rail(SX[0], SX[0], 9.3, ST[1]); rail(SX[1], SX[1], 9.3, ST[1]); rail(SX[0], SX[1], 9.3, 9.3);
+    for (const [x, y] of [[SX[0], 9.3], [SX[1], 9.3], [SX[0], ST[1]], [SX[1], ST[1]]]) box(x - 0.05, x + 0.05, F, rh + 0.08, y - 0.05, y + 0.05, RAIL);   // słupki
+    const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, rh - 0.05 - F - 0.08, 0.035), M(0xf4f0e6, { roughness: 0.6 }), bal.length);
+    const mt = new THREE.Matrix4(); bal.forEach(([x, y], i) => bm.setMatrixAt(i, mt.makeTranslation(x, (F + 0.08 + rh - 0.05) / 2, -y))); bm.castShadow = true; grp.add(bm);
+    // listwy przypodłogowe (ciemne drewno)
+    const SK = M(0x5a3a24, { roughness: 0.7 });
+    const skirt = (axis, k, a, b, side) => axis === 'x' ? box(k + side * 0.015 - 0.008, k + side * 0.015 + 0.008, F, F + 0.08, a, b, SK, false) : box(a, b, F, F + 0.08, k + side * 0.015 - 0.008, k + side * 0.015 + 0.008, SK, false);
+    skirt('x', X0, 8.5, 9.45, 1); skirt('x', X0, 12.4, 12.85, 1); skirt('x', X1, 9.15, 10.9, -1); skirt('x', X1, 11.8, 13.07, -1);
+    skirt('y', 13.07, 6.85, 8.26, -1); skirt('y', 13.07, 9.55, 9.85, -1); skirt('y', BATH, 5.0, 5.5, -1); skirt('y', BATH, 6.5, 6.85, -1);
+    skirt('x', 6.85, 13.07, 16.0, 1); skirt('y', 13.07, 6.85, X1, 1);
+    // obrazy: płótno rysowane na canvasie w drewnianej ramie
+    const paint = (fn) => { const t = tex(256, 192, fn); t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.8 }); };
+    const lake = paint((c, w, h) => {
+      const g = c.createLinearGradient(0, 0, 0, h * 0.55); g.addColorStop(0, '#14203a'); g.addColorStop(1, '#3a4a6a'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+      c.fillStyle = '#f4ecc8'; c.beginPath(); c.arc(w * 0.72, h * 0.22, 14, 0, 6.3); c.fill();
+      c.fillStyle = '#1c2a20'; c.beginPath(); c.moveTo(0, h * 0.55); for (let x = 0; x <= w; x += 8) c.lineTo(x, h * (0.42 + 0.08 * Math.sin(x * 0.07) + Math.random() * 0.04)); c.lineTo(w, h * 0.55); c.fill();
+      c.fillStyle = '#203450'; c.fillRect(0, h * 0.55, w, h * 0.45); c.fillStyle = 'rgba(244,236,200,0.5)'; for (let y = h * 0.58; y < h; y += 6) c.fillRect(w * 0.72 - 10 - Math.random() * 10, y, 20 + Math.random() * 20, 2);
+    });
+    const forest = paint((c, w, h) => {
+      c.fillStyle = '#c8d8c0'; c.fillRect(0, 0, w, h); c.fillStyle = '#7a9a5a'; c.fillRect(0, h * 0.7, w, h * 0.3);
+      for (let i = 0; i < 14; i++) { const x = Math.random() * w, s = 30 + Math.random() * 40; c.fillStyle = `rgb(${30 + Math.random() * 30},${70 + Math.random() * 40},${40 + Math.random() * 20})`; c.beginPath(); c.moveTo(x, h * 0.75 - s * 2); c.lineTo(x - s * 0.5, h * 0.78); c.lineTo(x + s * 0.5, h * 0.78); c.fill(); }
+    });
+    const flowers = paint((c, w, h) => {
+      c.fillStyle = '#e8dcc0'; c.fillRect(0, 0, w, h); c.fillStyle = '#4a6a8a'; c.fillRect(w * 0.4, h * 0.55, w * 0.2, h * 0.4);
+      for (let i = 0; i < 9; i++) { c.strokeStyle = '#3a6a2a'; c.lineWidth = 2; const x = w * 0.5 + (Math.random() - 0.5) * 80, y = h * 0.15 + Math.random() * 60; c.beginPath(); c.moveTo(w / 2, h * 0.6); c.lineTo(x, y); c.stroke(); c.fillStyle = ['#c83a3a', '#e8b020', '#f0f0f0', '#a04a9a'][i % 4]; c.beginPath(); c.arc(x, y, 9, 0, 6.3); c.fill(); }
+    });
+    const picture = (x, h, y, w, hh, rot, mat) => {
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, hh + 0.08, 0.03), CAB); const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), mat);
+      const g = new THREE.Group(); g.add(fr); pic.position.z = 0.016; g.add(pic); g.position.copy(P(x, h, y)); g.rotation.y = rot; grp.add(g);
+    };
+    picture(8.15, F + 1.55, 9.35, 0.9, 0.65, 0, lake);                    // na kominie, od strony stołu
+    picture(10.6, F + 1.4, 13.05, 1.0, 0.7, 0, forest);                   // nad kanapą morską
+    picture(SX[0] + 0.02, FG + 2.25, 11.4, 0.6, 0.45, Math.PI / 2, flowers);   // na klatce schodowej
+    picture(6.87, F + 1.25, 14.6, 0.8, 0.55, Math.PI / 2, lake);          // nad łóżkiem w sypialni
+    // zegar na boku komina
+    { const ck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 24), M(0xf4f0e6)); ck.rotation.z = Math.PI / 2; ck.position.copy(P(8.86, F + 1.85, 9.8)); grp.add(ck);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.015, 6, 24), BLACK); rim.rotation.y = Math.PI / 2; rim.position.copy(P(8.87, F + 1.85, 9.8)); grp.add(rim);
+      box(8.88, 8.89, F + 1.84, F + 1.96, 9.79, 9.81, BLACK, false); box(8.88, 8.89, F + 1.84, F + 1.86, 9.8, 9.9, BLACK, false); }
+    // rośliny w doniczkach
+    const LEAF = M(0x3f7a35, { roughness: 0.9, flatShading: true }), POT = M(0xb0603a, { roughness: 0.8 });
+    const plant = (x, y, h, s = 1) => { cyl(x, y, h, h + 0.16 * s, 0.09 * s, POT); for (let k = 0; k < 3; k++) { const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13 * s, 0), LEAF); l.position.copy(P(x + (k - 1) * 0.06 * s, h + (0.26 + k * 0.07) * s, y + (k % 2 ? 0.05 : -0.04) * s)); l.rotation.set(k, k * 2, 0); grp.add(l); } };
+    for (const x of [8.9, 9.8, 10.7]) plant(x, DY + 0.22, 4.46, 0.7);     // na parapecie lukarny
+    plant(11.25, 9.45, F, 1.6); plant(11.3, 12.75, F + 0.9, 0.7); plant(4.4, 13.05, F + 0.8, 0.8); plant(7.12, 12.88, F, 1.3);
+    // dywany
+    const rugTex = (a, b) => tex(128, 96, (c, w, h) => { c.fillStyle = a; c.fillRect(0, 0, w, h); c.strokeStyle = b; c.lineWidth = 4; c.strokeRect(8, 8, w - 16, h - 16); c.strokeRect(20, 20, w - 40, h - 40); for (let i = 0; i < 6; i++) { c.fillStyle = b; c.fillRect(30 + i * 12, h / 2 - 4, 6, 8); } });
+    { const r = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.3).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: rugTex('#7a3a2a', '#d8b878'), roughness: 1 })); r.position.copy(P(10.25, F + 0.006, 9.75)); grp.add(r); }
+    { const r = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 1.6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: rugTex('#3a5a7a', '#e8e0c8'), roughness: 1 })); r.position.copy(P(8.3, F + 0.006, 14.4)); grp.add(r); }
+    { const r = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.5).rotateX(-Math.PI / 2), M(0x8ab0c8, { roughness: 1 })); r.position.copy(P(5.9, F + 0.008, 14.6)); grp.add(r); }   // dywanik w łazience
+    // obrus i wazon na stole, lampa nad aneksem, lampa w sypialni
+    box(7.7, 8.71, F + 0.76, F + 0.765, 6.92, 8.29, M(0xe8e0d0), false);
+    cyl(8.2, 7.6, F + 0.765, F + 0.95, 0.05, M(0x6a9ab0, { roughness: 0.2 })); for (let k = 0; k < 5; k++) { const fl = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), M([0xd04040, 0xf0c030, 0xf0f0f0][k % 3])); fl.position.copy(P(8.2 + Math.cos(k * 1.3) * 0.07, F + 1.0 + (k % 2) * 0.04, 7.6 + Math.sin(k * 1.3) * 0.07)); grp.add(fl); }
+    const SHADE = new THREE.MeshStandardMaterial({ color: 0xf5e6c8, emissive: 0xffd8a0, emissiveIntensity: 0.6, side: THREE.DoubleSide });
+    for (const [x, y, top, low] of [[4.6, 8.75, ceilAt(4.6, 8.75), F + 1.85], [8.8, 14.6, ceilAt(8.8, 14.6), F + 2.1]]) {
+      cyl(x, y, low, top, 0.006, BLACK); const sh = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.16, 16, 1, true), SHADE); sh.position.copy(P(x, low - 0.07, y)); grp.add(sh);
+    }
+    light(8.8, F + 1.9, 14.6, 0xffe6c0, 1.6, 6);                                                        // sypialnia na poddaszu
+    light(4.7, CG - 0.35, 12.6, 0xffe2b8, 1.8, 6);                                                     // sypialnia na parterze
+    { const b = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), shadeMat()); b.position.copy(P(4.7, CG - 0.17, 12.6)); grp.add(b); }
+    { const r = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.8).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: rugTex('#5a6a3a', '#e0d0a0'), roughness: 1 })); r.position.copy(P(4.65, FG + 0.006, 12.7)); grp.add(r); }
+    picture(SW - 0.02, FG + 1.5, 12.0, 0.8, 0.55, -Math.PI / 2, forest);                               // sypialnia na parterze, na ścianie klatki
+    { const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), shadeMat()); b.position.copy(P(5.6, F + 2.25, 14.8)); grp.add(b); }   // kinkiet w łazience
+    // ręcznik na wieszaku w łazience
+    cyl(5.25, 13.37, F + 1.4, F + 1.42, 0.012, M(0xc8ccd0, { metalness: 0.8 })); box(5.05, 5.45, F + 0.95, F + 1.41, 13.36, 13.39, M(0xd87a5a, { roughness: 1 }), false);
+  }
 
   // ---- siatka chodzenia: dolny poziom (0) i górny (1). Komórki 0,25 m, krawędzie na wielokrotnościach 0,25.
   const C = 0.25;
@@ -353,34 +545,35 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   // dolny poziom: wszystko, czego tu nie ma, app.js zamyka (wnętrze bryły domu)
   fill(0, 5.25, 7.5, 8.0, 9.25, FG);                         // spocznik we wnęce (schodki niżej są z eksportu sceny)
   fill(0, 6.5, 7.5, 9.25, 9.5, FG);                          // prawe drzwi (otwarte)
-  fill(0, 5.5, 6.25, 9.5, 10.75, FG);                        // przedsionek
-  fill(0, 4.0, 5.25, 9.5, ST[0], FG);                        // spocznik za drugimi drzwiami
-  fill(0, 4.0, 5.25, ST[0], ST[1], (x, y) => FG + (F - FG) * (y - ST[0]) / (ST[1] - ST[0]));   // schody
-  fill(0, 4.0, 5.25, ST[1], 13.25, F);                       // spocznik na górze
+  // klatka schodowa: od razu za lewymi drzwiami prosto w głąb domu
+  fill(0, SX[0], 6.5, ST[0], ST[1], (x, y) => FG + (F - FG) * (y - ST[0]) / (ST[1] - ST[0]));   // schody
+  fill(0, SX[0], 6.5, ST[1], 13.25, F);                      // spocznik na górze
   fill(0, 6.5, 8.5, 9.5, 12.0, FG);                          // przedpokój
   fill(0, 7.75, 11.0, 7.0, 9.0, FG); fill(0, 8.75, 11.0, 9.0, 12.0, FG);      // kuchnia
   fill(0, 9.5, 10.25, 12.0, 12.25, FG);                      // przejście kuchnia–salon
   fill(0, 6.5, 11.0, 12.25, 16.0, FG);                       // salon
-  fill(0, 5.5, 6.25, 11.0, 13.5, FG); fill(0, 4.0, 6.25, 13.5, 16.0, FG);     // sypialnia
+  fill(0, 4.0, 5.25, 9.5, 16.0, FG); fill(0, 5.25, 6.25, 13.5, 16.0, FG);     // sypialnia (większa: dawna klatka schodowa)
   B0(6.5, 6.75, 10.0, 11.75); B0(7.75, 8.5, 10.0, 11.0);    // kurtki na wieszaku, szafka z lustrem
   B0(10.45, 11.08, 9.35, 11.95); B0(8.9, 9.9, 7.7, 8.5); B0(9.2, 9.6, 7.15, 7.55); B0(9.2, 9.6, 8.65, 9.05); B0(7.7, 8.5, GY0, 7.5);
   B0(7.6, 9.9, 15.4, GY1); B0(8.2, 9.3, 13.9, 14.5); B0(8.2, 9.3, 12.25, 12.65); B0(10.3, 10.95, 13.6, 14.3); B0(10.7, 11.08, 14.6, 16.0); B0(6.9, 7.1, 15.6, 15.8);
-  B0(X0, 5.65, 14.2, GY1); B0(5.7, 6.1, 15.6, GY1); B0(SW, 6.42, 11.0, 11.6);
+  B0(X0, 5.65, 14.2, GY1); B0(5.7, 6.1, 15.6, GY1); B0(X0, X0 + 0.63, 9.45, 10.85); B0(X0, X0 + 0.5, 12.2, 13.2);
   // górny poziom: najpierw cały obrys domu zamknięty (żeby nie spaść przez ściany na parter), potem podłogi
   blk(1, 3.75, 11.75, 6.5, 16.5);
-  for (let x = 4.0 + C / 2; x < 5.25; x += C) for (let y = 9.5 + C / 2; y < 13.25; y += C) setCells(x, x, y, y, null, 1);   // nad schodami: brak podłogi
-  fill(1, 5.5, 11.5, 6.75, 13.0, F);                          // pokój, aneks, przybudówka, przedpokój
-  fill(1, 5.25, 6.75, 13.0, 13.25, F);                        // przed łazienką, wyjście ze schodów
-  fill(1, 5.25, 5.5, 12.75, 13.0, F);
+  fill(1, 4.0, 11.5, 6.75, 13.25, F);                         // otwarte poddasze: pokój, aneks, przybudówka, przejście przy łazience
   fill(1, 7.0, 11.5, 13.25, 16.25, F);                        // sypialnia
   fill(1, 4.0, 6.75, 13.5, 16.25, F);                         // łazienka
+  // otwór nad schodami: tam, gdzie stopnie są niżej niż SPLIT, balustrada (zamknięte); wyżej brak podłogi = schody z dolnego poziomu
+  // (środkowe kolumny zamknięte tylko do y 11: schodzący ma stopy nad SPLIT jeszcze ok. 0,2 m przed y 11,64)
+  blk(1, SX[0], 6.5, 9.0, 11.5); blk(1, 5.5, 6.25, 9.0, 11.0);
+  for (let x = SX[0] + C / 2; x < 6.5; x += C) for (let y = 11.0 + C / 2; y < ST[1]; y += C) if (y > 11.5 || (x > 5.5 && x < 6.25)) setCells(x, x, y, y, null, 1);
   // za niskie miejsca pod skosem (mniej niż 1,25 m) i ściana przybudówki
   for (let x = 4.0 + C / 2; x < 11.5; x += C) for (let y = 6.5 + C / 2; y < 16.5; y += C) if (!inStair(x, y) && ceilAt(x, y) - F < 1.25) blockCells(x, x, y, y, 1);
   blk(1, 7.5, 11.5, 6.75, 7.0);
-  blk(1, 7.0, 11.5, 13.0, 13.25);                             // ściana sypialni (drzwi niżej)
+  blk(1, 6.75, 11.5, 13.0, 13.25);                            // ściana sypialni (drzwi niżej)
   blk(1, 4.0, 6.75, 13.25, 13.5);                             // ściana łazienki (drzwi niżej)
-  B1(KX, KX + 0.62, 7.15, 8.3); B1(KX, KX + 0.45, 8.36, 11.95); B1(6.2, 6.34, 8.53, 8.67); B1(7.7, 8.7, 6.95, 8.3); B1(7.14, 8.84, 9.37, 10.26);
-  B1(9.95, 11.5, 7.0, 9.1); B1(9.6, 10.5, 7.05, 7.45); B1(9.85, 11.35, 12.12, 12.95); B1(6.97, 7.97, 12.4, 13.0);
+  B1(KX, 5.86, 7.53, 8.17); B1(KX, KX + 0.5, 9.45, 12.4); B1(6.2, 6.34, 8.53, 8.67); B1(7.7, 8.7, 6.95, 8.3); B1(7.45, 8.84, 9.37, 10.26);
+  B1(4.05, 5.0, 12.85, 13.27); B1(11.1, 11.4, 9.3, 9.6);
+  B1(9.95, 11.5, 7.0, 9.1); B1(9.6, 10.5, 7.05, 7.45); B1(9.85, 11.35, 12.12, 12.95);
   B1(X0, 5.0, BATH, 14.4); B1(6.4, 6.84, 14.0, 14.7); B1(6.2, 6.84, 14.95, 15.45);
   B1(7.05, 7.95, 13.5, 15.7); B1(8.6, 10.5, 15.2, 16.25); B1(9.2, 10.2, 13.3, 13.9); B1(10.8, 11.5, 13.45, 16.25);
   // taras na piętrze: wyjście przez drzwi przeszklone, balustrada dookoła
@@ -416,15 +609,13 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     let kr = 0; for (let lo = 0, hi = 1, i = 0; i < 30; i++) { kr = (lo + hi) / 2; if (ease(kr) < rest) lo = kr; else hi = kr; }
     addDoor({ name: 'wejście', pivot, level: 0, base: FG, rot0, rot1, cells: [5.5, 6.25, 9.25, 9.5], rest: kr });
   }
-  // 2) drugie drzwi w lewej ścianie przedsionka: za nimi spocznik i od razu schody (otwierają się do klatki)
-  leafDoor({ name: 'schody', hinge: [SW, 9.47], base: FG, w: 0.81, level: 0, rot0: Math.PI / 2, rot1: Math.PI - 0.06, cells: [5.25, 5.5, 9.5, 10.25] });
   // 3) parter: przedpokój → salon, salon → sypialnia
   leafDoor({ name: 'salon', hinge: [7.22, 12.175], base: FG, w: 0.76, level: 0, rot0: 0, rot1: 1.5, cells: [7.25, 8.0, 12.0, 12.25] });
   leafDoor({ name: 'sypialnia na dole', hinge: [6.475, 14.52], base: FG, w: 0.71, level: 0, rot0: Math.PI / 2, rot1: Math.PI - 0.06, cells: [6.25, 6.5, 14.5, 15.25] });
   // 4) poddasze: łazienka i sypialnia (przesuwne), taras
   leafDoor({ name: 'łazienka', hinge: [5.5, BATH - 0.02], base: F, w: 1.0, slide: [-0.98, 0], level: 1, cells: [5.5, 6.5, 13.25, 13.5] });
   leafDoor({ name: 'sypialnia', hinge: [8.26, 13.05], base: F, w: 1.29, slide: [1.2, 0], level: 1, cells: [8.25, 9.5, 13.0, 13.25], open: true });
-  leafDoor({ name: 'taras', hinge: [X1 - 0.02, 10.3], base: F, w: 1.0, h: 2.1, rot0: Math.PI / 2, rot1: Math.PI / 2 - 1.35, level: 1, cells: [11.5, 11.75, 10.25, 11.25], mat: M(0x8a5a34), glassPane: true });
+  leafDoor({ name: 'taras', hinge: [X1 - 0.02, 10.9], base: F, w: 0.9, h: 2.06, rot0: Math.PI / 2, rot1: Math.PI / 2 - 1.35, level: 1, cells: [11.5, 11.75, 11.0, 11.75], mat: M(0x8a5a34), glassPane: true });
 
   const place = d => {
     const e = ease(d.k);

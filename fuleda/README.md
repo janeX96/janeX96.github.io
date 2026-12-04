@@ -140,3 +140,18 @@ Schodki i ganek przed wejściem są bez poręczy i dostępne. Wnętrze mieszkani
 Przed tarasem jest więcej miejsca: studnia odsunięta o 1,5 m, tablica i drzewo o 2 m; plac zabaw stoi przy ogródku warzywnym,
 a droga biegnie przed nim od strony jeziora. Komórki mają drzwi i okienka od strony jeziora. Tył głównego budynku
 (mieszkania szeregowe) ma drzwi, okna i drewniane altanki nad wejściami z ławkami.
+
+## Przebudowa mieszkania (5.12.2026)
+
+Lewe drzwi: schody zaczynają się od razu za drzwiami i prowadzą prosto w głąb domu (dawny przedsionek ze sceny,
+szer. 1,2 m, 12 stopni z noskami, poręcz na ścianie). Na górze otwór w stropie z balustradą (tralki), poddasze otwarte
+na całą szerokość domu: zniknęły ścianki dawnej klatki schodowej, aneks kuchenny stoi w lewym przednim rogu, przy ścianie
+sąsiadów kredens, szafa, szafka na buty z lustrem, przy łazience komoda; przejście przy drzwiach łazienki ma ok. 1 m,
+komin jest węższy. Na parterze sypialnia zajęła dawną klatkę schodową (szafa, komoda, lampa, dywan).
+Dobudówka (lukarna): sufit tuż pod jej dachem, trzy pionowe okna jak w modelu (wąskie po bokach, kwadratowe pośrodku).
+Poprawki geometrii sceny przy wczytaniu (`fixSceneShell` w `mieszkanie.js`): czerwona połać podzielona tak, żeby nie
+przechodziła przez lukarnę, pozioma płyta ścian na 3,8 m przycięta do strony sąsiadów, wewnętrzne lico szczytu przesunięte
+za ścianę mieszkania, deska boczna lukarny nad skosem. Szczyt od tarasu: drugi otwór na piętrze jest oknem (dół zamurowany),
+okno kuchni na parterze ma parapet 0,55 m nad podłogą (wcześniej zaczynało się od podłogi i wyglądało jak drzwi).
+Detale: boazeria na ściankach kolankowych, listwy przypodłogowe, obrazy, zegar, rośliny, dywany, obrus z wazonem, lampy,
+kaloryfery, ręcznik w łazience. Przechodnie idą do mieszkania nową trasą (`APT_ROUTE` w `fps.js`).
