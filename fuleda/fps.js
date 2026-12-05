@@ -9,7 +9,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NPC_COUNT = 4;        // ilu przechodniów naraz
 const MIN_H = -0.1;         // poniżej tej wysokości jest woda
 
-const APT_ROUTE = [[6.4, 4.6], [6.4, 7.0], [5.9, 8.6], [5.9, 9.4], [5.88, 10.0], [5.88, 12.85], [6.9, 12.85], [6.95, 11.2], [8.0, 11.4], [9.3, 11.6]];   // wejście do mieszkania (x, y Blendera): drzwi, od razu schody prosto w górę, obok otworu do pokoju
+const APT_ROUTE = [[6.4, 4.6], [6.4, 7.0], [5.9, 8.6], [5.9, 9.4], [5.88, 10.0], [5.88, 12.85], [7.2, 12.85], [7.4, 11.7], [9.5, 11.7], [10.3, 11.4]];   // wejście do mieszkania (x, y Blendera): drzwi, od razu schody prosto w górę, obok otworu do pokoju
 const PHRASES = ['Basia też idzie?', 'Ładnie?', 'Ale ci zajebię!', 'Dzień dobry!', 'Pan idzie?'];
 
 export function createFps({ scene, camera, ground, walk: W, statics, muted, shootables = [], area = null }) {

@@ -155,3 +155,14 @@ za ścianę mieszkania, deska boczna lukarny nad skosem. Szczyt od tarasu: drugi
 okno kuchni na parterze ma parapet 0,55 m nad podłogą (wcześniej zaczynało się od podłogi i wyglądało jak drzwi).
 Detale: boazeria na ściankach kolankowych, listwy przypodłogowe, obrazy, zegar, rośliny, dywany, obrus z wazonem, lampy,
 kaloryfery, ręcznik w łazience. Przechodnie idą do mieszkania nową trasą (`APT_ROUTE` w `fps.js`).
+
+### Piętro według szkicu Janka (5.12.2026, druga runda)
+
+Schody idą przy samej lewej ścianie (patrząc od dołu): na poddaszu stoi pełna ściana wzdłuż schodów aż do skosu,
+pas domu za nią (od strony sąsiadów) nie należy do mieszkania. Na górze nie ma barierek; od pokoju otwór osłania kredens
+przeszklony. Po prawej od schodów aneks kuchenny w kształcie L (bliżej frontu), stół pod oknami przybudówki, komin pośrodku
+pokoju, kanapa narożna przy tarasie. Tylna ściana pokoju ma dwoje drzwi przesuwnych: do łazienki (obok wyjścia ze schodów)
+i do sypialni. Łazienka sięga aż pod skos: po lewej prysznic, umywalka z lustrem, sedes; po prawej wieszaczki z ręcznikami
+i biały grzejnik drabinkowy. Taras jest o 1,8 m dłuższy wzdłuż szczytu i 0,5 m szerszy (rozciągnięty przy wczytaniu sceny,
+`TER` w `mieszkanie.js`); budynek ma tę samą wielkość. Usunięta świecąca szyba sceny, która zasłaniała otwarte drzwi tarasowe.
+Kopia mieszkania z gry do Blendera: `Desktop\Akcja na Fuledzie - projektlender_gra\mieszkanie_gra.blend`.

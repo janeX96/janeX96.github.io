@@ -1,0 +1,123 @@
+# Akcja na Fuledzie – podsumowanie pracy (stan na 5.12.2026)
+
+Dokument do rozpoczęcia nowej sesji. Dwie części projektu:
+
+1. **Film w Blenderze**: odtworzenie nagrania z Fuledy (10:24) jako animacja. Szczegóły: `Desktop\retro_scena\Akcja_na_Fuledzie_projekt.md` (obowiązujący dokument ustaleń, nie zmieniać bez pytania).
+2. **Gra w przeglądarce** (ten folder, `Desktop\retro_scena\fuleda`): scena z Blendera wyeksportowana do strony, do tego chodzenie, strzelanie, auto, okolica i mieszkanie. Strona leży w repozytorium `janeX96.github.io` w podfolderze `fuleda` (GitHub Pages, publiczna).
+
+---
+
+## 1. Jak pracujemy
+
+### Blender (film)
+- Claude steruje Blenderem na komputerze Janka przez wtyczkę **MCP for Blender** (port 9876, w Blenderze: N → MCP for Blender → Connect).
+- Biblioteka pomocnicza `Desktop\retro_scena\retro_lib.py`. Na początku sesji: `exec(open(r"C:\Users\janek\Desktop\retro_scena\retro_lib.py", encoding="utf-8").read())`.
+- Postacie: ciągłe siatki (Skin + Subdivision), ubrania jako osobna warstwa, głowy proceduralne, riggi z IK nóg i rąk, wagi liczone automatycznie. Otoczenie z prostych brył (bale, płytki, dachy, lukarna, teren ze stopniem, jezioro).
+- Animacja całego nagrania (`animacja_dialog.py`), dźwięk w sekwencerze, render skryptem `renderuj.ps1`. Wersje: `vNN` (.blend w `Documents\retro_scena`, wideo w Pobranych).
+- **Postacie z nagrania (Janek, Łukasz, Marek, Senior, Sztygard) to prawdziwe osoby** – w grze są nietykalne (pociski i auto przez nie przechodzą).
+
+### Gra (przeglądarka)
+- **Three.js 0.170** (z cdn.jsdelivr.net), czysty JavaScript w modułach ES, bez budowania i bez npm.
+- Geometria, animacja, siatka chodzenia i dźwięk sceny pochodzą z **eksportu z Blendera** (`Desktop\retro_scena\export_web.py`, uruchamiany w Blenderze, zapisuje folder `data\`).
+- Wszystko, co dodane w grze (okolica, auto, mieszkanie, bronie, postacie fikcyjne, przyroda), jest **budowane w kodzie przy wczytaniu strony** z prostych brył i tekstur rysowanych na canvasie. Pliki w `data\` nie zmieniają się przy tych poprawkach.
+- Poprawki świata sceny robimy w przeglądarce, nie w `.blend`: przesuwanie obiektów sceny (krzaki, studnia, tablica, drzewo, plac zabaw, świerk), wycinanie Golfa z geometrii, usuwanie poręczy, wycinanie geometrii wewnątrz mieszkania.
+- **Układ współrzędnych** jak w Blenderze: x wzdłuż domu (ściana z tarasem x ≈ 11,56; terasa na piętrze x 11,6–13,9), y od drogi w głąb lądu (ściana frontowa y 6,5, droga y 2,5–5, jezioro y < −18,5). W three.js: z = −y.
+- **Siatka chodzenia 2D** (komórki 0,25 m, x −50..95, y −30..172): w każdej komórce jedna wysokość podłogi albo blokada. Z niej korzystają gracz, auto, postacie, piłki, granaty (podłoże). Budowana w `app.js` z siatki eksportu + teren sceny + nowe obiekty.
+- **Testy**: lokalny serwer `python -m http.server 8765` w folderze `fuleda`, adres `http://localhost:8765/?cisza=1` (parametr `?cisza` wycisza wszystko – zawsze przy testach). Claude sprawdza w przeglądarce w aplikacji (zrzuty, skrypty testowe), dźwięku nie słyszy.
+- Kopia plików strony: `Desktop\Akcja na Fuledzie - projekt\web\` (aktualizowana po każdej zmianie).
+
+---
+
+## 2. Pliki gry (`Desktop\retro_scena\fuleda`)
+
+| Plik | Co robi |
+|---|---|
+| `index.html` | Strona: ekran startowy (na telefonie krótka instrukcja i duży przycisk), pasek nagrania, przyciski dotykowe, style. |
+| `app.js` | Główny plik: wczytanie danych sceny, materiały, animacja postaci z nagrania, dźwięk przestrzenny, **poprawki świata** (krzaki, Golf, przesunięcia obiektów, poręcze), **budowa dużej siatki chodzenia**, okolica i mieszkanie, skok i chodzenie, sterowanie (klawiatura, mysz, joystick i przyciski na telefonie), interakcja E (drzwi/auto), kamera w aucie, pętla gry. |
+| `fps.js` | Bronie i walka: 7 broni (strzelba, pistolet, M4, snajperka z lunetą, kij, maczeta, granat), odrzut jak w CS:GO, celowanie PPM, dziury po kulach, krew, odcinanie kończyn, postacie fikcyjne (Basia i przechodnie) z ruchem, trasą do mieszkania, głosami (krzyk, kwestie, ból, śmierć), potrącenia autem, HUD z licznikami. |
+| `car.js` | Golf: fizyka jazdy z poślizgiem i ręcznym, wnętrze w stylu Golfa II (zegary z działającymi wskazówkami), widok z kabiny i zza auta (Z), dźwięki silnika, klaksonu, opon i zderzeń, potrącenia. |
+| `okolica.js` | Okolica: drogi szutrowe, domy drewniane i otynkowane z płotami, komórki gospodarcze, dom-altana, dom szeregowy, ogródek z głazami, sad jabłonek, pusty trawnik, tył głównego budynku (drzwi, okna, altanki), drzewa i krzewy, przyroda (trawa, kwiatki, kamienie, pnie), ozdoby (donice, widły, konewki, butelki, puszki) i piłki z fizyką. |
+| `mieszkanie.js` | Mieszkania: schody prosto za lewymi drzwiami, otwarte poddasze ze skosami, przybudówka (lukarna) z trzema oknami, meble i detale, łazienka, sypialnie, mieszkanie na parterze, taras, drzwi otwierane E, światła, wycinanie i poprawianie geometrii sceny (`fixSceneShell`), wpisy do siatki chodzenia. |
+| `data\` | Eksport z Blendera: `scene.json`, `geometry.bin`, `anim.bin`, `walk.bin`, `audio.mp3`, `tex\`. |
+| `README.md` | Opis techniczny i instrukcja wgrywania (dopisywany przy każdej zmianie). |
+| `PODSUMOWANIE.md` | Ten dokument. |
+
+Pliki Blendera i skrypty: `Desktop\retro_scena\` (`retro_scena.blend`, `retro_lib.py`, `animacja_dialog.py`, `export_web.py`, `renderuj.ps1`, `referencje\` ze zdjęciami, szkicami i nagraniem).
+
+### Wgrywanie
+Do repozytorium `janeX96.github.io`, podfolder `fuleda`: `index.html`, `app.js`, `fps.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, `README.md` i folder `data` (ten tylko po nowym eksporcie z Blendera). Strona jest publiczna – zawiera prawdziwe nagranie i postacie wzorowane na konkretnych osobach.
+
+---
+
+## 3. Sterowanie
+
+**Komputer**: W A S D / strzałki – chodzenie, Shift – bieg, mysz – rozglądanie, Spacja – skok (na przeszkody do ok. 1 m), LPM – strzał (M4 seria), PPM – celowanie (zoom, w snajperce luneta), R – przeładowanie, 1–7 lub kółko – broń, **E** – drzwi / wsiadanie do auta.
+W aucie: W/S gaz i hamulec, A/D skręt, Spacja ręczny i drift, H klakson, Z widok z kabiny / zza auta.
+
+**Telefon (poziomo)**: lewa połowa ekranu – pływający joystick, prawa – rozglądanie, czerwony przycisk – strzał (przeciągany obraca kamerę), drugi spust po lewej, R, ⇅ broń, ◎ celowanie, ↑ skok, ✋ (prawy górny róg) drzwi i auto. W aucie: joystick – gaz i skręt, ↑ – ręczny, czerwony – klakson, ⇅ – widok.
+
+---
+
+## 4. Co zostało zrobione (w skrócie, w kolejności)
+
+1. Strzelba z widoku pierwszej osoby, celownik, strzał i przeładowanie; system obrażeń (głowa, kończyny, tors, czołganie, krew, kikuty).
+2. Basia (fikcyjna, biega i krzyczy, mówi kwestie syntezą mowy) i losowi przechodnie (zawsze co najmniej jeden).
+3. Pistolet, M4, snajperka z lunetą; odrzut jak w CS:GO; celowanie PPM; potem kij, maczeta i granat (strefy obrażeń, ognisty wybuch).
+4. Naprawa „kolców” na szyjach postaci sceny (suma wag kości 254/256 zamiast 255) – w `app.js` i `export_web.py`.
+5. Gładkie modele przechodniów (dłonie, buty, zginane łokcie i kolana).
+6. Sterowanie mobilne jak w PUBG Mobile, poziomy ekran, ekran startowy na telefonie (iPhone).
+7. Skok z pędem, turlanie postaci bez kończyn, odrzut oderwanych części, mały pasek nagrania.
+8. Golf ze sceny jako auto: wnętrze Golfa II, widok zza auta, dźwięki, potrącenia, licznik zabić Basi.
+9. Okolica: najpierw ze zdjęcia satelitarnego, potem poprawiona według szkicu Janka (map2): drogi, komórki (drzwi od jeziora), dom-altana, dom szeregowy, ogródek z głazami, plac zabaw przy ogródku, sad, trawnik, płoty z furtką; domy drewniane i otynkowane, dużo zieleni.
+10. Dekoracje reagujące na strzały, kij, maczetę i auto (szkło i doniczki pękają, puszki odskakują), piłki z fizyką, dziury po kulach (znikają po minucie), przyroda (trawa, kwiatki, kamienie, pnie, krzaki).
+11. Mieszkanie na piętrze według szkicu i zdjęć Janka; drzwi otwierane E; postacie mogą wejść do mieszkania drzwiami i schodami.
+12. Poprawki kolizji: niewidzialne przeszkody auta, postacie nie wchodzą w ściany ani nie pojawiają się w budynkach, granat odbija się od budynków.
+13. Mieszkania (1.12.2026): usunięte białe pasy wnętrza wystające przy lukarnie; lewe drzwi ze sceny obracają się (na starcie uchylone), przedsionek ze sceny, drugie drzwi w jego lewej ścianie i od razu schody na poddasze (łazienka przesunięta w głąb); mieszkanie na parterze za prawymi drzwiami (przedpokój ze sceny, salon, kuchnia, sypialnia); wszystkie drzwi płynnie się otwierają, kolizja idzie za ich stanem. **Siatka chodzenia ma drugi poziom** (`grid2` w `app.js`): kto ma stopy wyżej niż 2,7 m, chodzi po poddaszu; `ground(x, z, stopy)`.
+
+14. Przebudowa mieszkania (5.12.2026): schody zaczynają się od razu za lewymi drzwiami i idą prosto (bez skrętu w lewo), poddasze otwarte na całą szerokość domu (bez ścianek klatki), balustrada wokół otworu, szersze przejście przy łazience, węższy komin; dobudówka z sufitem tuż pod jej dachem i trzema pionowymi oknami; usunięte przebicia dachu i ścian sceny do środka; okno parteru przy tarasie z parapetem nad podłogą, na piętrze od tarasu jedno wyjście (przeszklone drzwi przy kanapie, bliżej jeziora), a dalej w tył kwadratowe okno; detale (boazeria, listwy, obrazy, zegar, rośliny, dywany, lampy, kaloryfery); przechodnie chodzą nową trasą. Druga runda według szkicu Janka: schody przy pełnej lewej ścianie bez barierek, aneks i kredens po prawej od schodów, komin pośrodku, łazienka aż pod skos (wszystko po lewej, grzejnik drabinkowy po prawej), taras dłuższy o 1,8 m i szerszy o 0,5 m. Postacie (punkt 2 prośby Janka) – osobny wątek.
+
+---
+
+## 5. Znane ograniczenia i otwarte sprawy
+
+- **Siatka chodzenia ma dwa poziomy** tylko w budynku z mieszkaniami (parter i poddasze); reszta wnętrza domu (połowa sąsiadów) jest zamknięta.
+- Przy górnym końcu schodów (ostatni metr otworu) da się wejść z pokoju wprost na stopnie: siatka chodzenia musi tam przepuszczać wchodzących, a ma jedną wysokość na komórkę.
+- W modelu sceny (Blender) połać nad lukarną, szczyt i okna przy tarasie są nadal po staremu; poprawki są robione w przeglądarce przy wczytaniu. Przy nowym eksporcie warto je przenieść do `.blend`.
+- Przez okna mieszkania widać tylną stronę elewacji sceny zamiast podwórka.
+- Szkice i zdjęcie satelitarne nie trzymają skali – położenia obiektów okolicy są przybliżone.
+- Kilka pojedynczych słupków/drzew przy skrzyżowaniach może zaczepiać Golfa.
+- Dźwięki (krzyk Basi, głosy bólu, silnik, klakson, zderzenia, szkło) są syntezowane; Claude ich nie słyszy – brzmienie oceniał Janek.
+- Sterowanie mobilne sprawdzone tylko w emulacji telefonu.
+- Film w Blenderze: brakuje części przypisań głosów (kto mówi kiedy), weryfikacji śmiechów, kadrów na Janka i Łukasza; pełny render robić tylko na prośbę (ok. 2,5 h). Whisper (faster-whisper large-v3) do pobrania dopiero na koniec, na prośbę Janka.
+
+---
+
+## 6. Cele na dalej (propozycje)
+
+- **Gra**: fizyka dla kolejnych przedmiotów (Janek chciał ją rozszerzać), więcej wnętrz (np. mieszkania szeregowe z tyłu), wolnostojące altany w ogródkach (wymaga odsunięcia drogi za domem), widok przez okna mieszkania na zewnątrz, dalsze zbliżanie okolicy do rzeczywistości (kolejne zdjęcia/szkice), poprawki modeli domów według zdjęć.
+- **Film**: dokończyć przypisanie głosów, ruch ust i gesty pod dialog, cięcia kamer, render całości z dźwiękiem; dalej punkty 9–10 dokumentu projektu (twarze, ubrania, otoczenie).
+
+---
+
+## 7. Wnioski do przyszłego silnika gry i edytora map
+
+Zebrane przy pracy nad mieszkaniem (Janek planuje własny silnik i edytor map):
+
+- **Bryła z Blendera to nie budynek z pomieszczeniami.** Eksport daje ściany jako jedną skorupę (często jeden duży prostokąt na całą ścianę albo strop od sąsiadów po szczyt). Wycinanie „po środku trójkąta” nie działa dla dużych trójkątów, a przesuwanie wspólnych wierzchołków psuje sąsiednie ściany. Edytor powinien od początku trzymać **ściany, stropy i dachy jako osobne obiekty z grubością i otworami** (drzwi, okna jako parametry), a dopiero potem budować z nich siatkę.
+- **Przycinanie płaszczyzną/prostopadłościanem** (clip) trójkątów to podstawowe narzędzie, którego brakowało; tu zastępuje je `remap` (kopie trójkątów z przesuniętymi wierzchołkami). Silnik powinien mieć prawdziwe CSG albo przynajmniej cięcie siatki przez AABB.
+- **Jedno źródło wymiarów.** Dach sceny, sufit mieszkania (`ceilAt`), belki, siatka chodzenia i blokady mebli liczą te same skosy osobno; każda niezgodność kończy się przebiciem (dach w środku lukarny, skos szczytu w pokoju). W edytorze: dach definiuje sufit, sufit definiuje miejsca „za nisko”, meble definiują kolizję — z jednej deklaracji.
+- **Siatka chodzenia 2D z poziomami** (`grid` + `grid2`, wybór poziomu po wysokości stóp) wystarcza dla jednego piętra, ale schody wymagają sztuczek (kolumny otworu raz zamknięte, raz otwarte, bo schodzący patrzy 0,18 m przed siebie). Lepiej: **siatka nawigacyjna wielopoziomowa** (każda komórka ma listę podłóg) albo navmesh z połączeniami „schody/drabina”.
+- **Drzwi jako obiekty z kolizją sterowaną stanem** sprawdziły się (komórki siatki przełączane przy otwarciu); w edytorze drzwi powinny wiedzieć, które komórki/krawędzie blokują.
+- **Okna i drzwi muszą zgadzać się z obu stron ściany.** Najczęstszy błąd: wnętrze robione według zdjęć, elewacja według modelu (drzwi tarasowe w innym miejscu, okno od podłogi). Otwór powinien być jednym obiektem, z którego powstaje i wnęka elewacji, i ościeżnica wewnątrz.
+- **Detale tanio:** płótna obrazów, dywany, deski i boazeria rysowane na canvasie; tralki jako `InstancedMesh`. Światła punktowe są drogie (każde podnosi koszt shaderów) — w silniku lepsze światła wypalane albo limit świateł na pomieszczenie.
+- **Narzędzia diagnostyczne, które się opłaciły:** skrypt w Pythonie szukający trójkątów sceny przecinających objętość wnętrza (próbkowanie punktów w trójkącie), ustawianie kamery z konsoli (`__dbg.setView`), symulowane chodzenie (klawisze w `__dbg.keys`) z logiem pozycji i wysokości stóp, wymuszona trasa przechodnia. W edytorze: podgląd kolizji i poziomów siatki na nakładce, tryb „pokaż przebicia”.
+- **Cache przeglądarki** trzyma stare moduły ES przy zwykłym `http.server`; do testów serwer z `Cache-Control: no-store` (albo parametr wersji w importach). Na GitHub Pages Janek może potrzebować twardego odświeżenia (Ctrl+F5).
+
+---
+
+## 8. Jak zacząć nową sesję
+
+1. Wskaż ten plik i `Desktop\retro_scena\Akcja_na_Fuledzie_projekt.md`.
+2. Gra: pliki są w `Desktop\retro_scena\fuleda`; Claude odpala lokalny serwer i testuje z `?cisza=1`. Po zmianach Janek wgrywa wymienione pliki do `janeX96.github.io/fuleda`.
+3. Film: otwórz Blendera, wczytaj `retro_scena.blend`, połącz MCP i poproś o wczytanie `retro_lib.py`.
+4. Pisz po polsku; przy szkicach i zdjęciach podaj, co pokazują (orientacja: jezioro po stronie drogi, dom w +y).
