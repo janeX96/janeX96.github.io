@@ -7,7 +7,7 @@ const TAU = Math.PI * 2;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const NPC_COUNT = 4;        // ilu przechodniów naraz
+const NPC_COUNT = 4;        // ilu przechodniów naraz (na Fuledzie; mapa testowa ustawia więcej)
 const MIN_H = -0.1;         // poniżej tej wysokości jest woda
 
 const APT_ROUTE = [[6.4, 4.6], [6.4, 7.0], [5.9, 8.6], [5.9, 9.4], [5.88, 10.0], [5.88, 12.85], [7.2, 12.85], [7.4, 11.7], [9.5, 11.7], [10.3, 11.4]];   // wejście do mieszkania (x, y Blendera): drzwi, od razu schody prosto w górę, obok otworu do pokoju
@@ -154,7 +154,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   }
 
   // obszar, w którym pojawiają się postacie (Blender x, y); domyślnie cała siatka
-  const X0 = area ? area.x0 : W.x0, X1 = area ? area.x1 : W.x0 + W.w * W.cell, Z0 = area ? -area.y1 : -(W.y0 + W.h * W.cell), Z1 = area ? -area.y0 : -W.y0;
+  let npcCount = NPC_COUNT, womanOn = true, spawnMin = 10;
+  let X0 = area ? area.x0 : W.x0, X1 = area ? area.x1 : W.x0 + W.w * W.cell, Z0 = area ? -area.y1 : -(W.y0 + W.h * W.cell), Z1 = area ? -area.y0 : -W.y0;
   const okH = h => h !== null && h > MIN_H;
   function goodSpot(x, z) {
     const h = ground(x, z);
@@ -165,6 +166,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     }
     return true;
   }
+  function setArea(a) { X0 = a.x0; X1 = a.x1; Z0 = -a.y1; Z1 = -a.y0; }
   function randomSpot(minDist = 0, near = null, radius = 20) {
     for (let i = 0; i < 300; i++) {
       const x = near ? near.x + rnd(-radius, radius) : rnd(X0, X1);
@@ -178,7 +180,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
 
   const npcs = [];
   function spawn(kind) {
-    const p = randomSpot(kind === 'woman' ? 15 : 10);
+    const p = randomSpot(kind === 'woman' ? 15 : spawnMin);
     if (!p) return null;
     const npc = { kind, alive: true, prone: false, limbs: 0, legsLost: 0, torso: 0, dist: rnd(0, 5), target: null,
       heading: rnd(0, TAU), panic: 0, stuck: 0, voiceT: rnd(0.5, 2), deadT: 0, hurt: false };
@@ -1085,14 +1087,14 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   // ------------------------------------------------------------------ pętla
   let spawnT = 0, womanT = 0;
   spawn('woman');
-  for (let i = 0; i < NPC_COUNT; i++) spawn('npc');
+  for (let i = 0; i < npcCount; i++) spawn('npc');
 
   function update(dt) {
     // populacja: zawsze co najmniej jeden żywy przechodzień, docelowo NPC_COUNT
     const living = npcs.filter(n => n.kind === 'npc' && n.alive).length;
     spawnT -= dt;
-    if (living < NPC_COUNT && (spawnT <= 0 || living === 0)) { spawn('npc'); spawnT = 4; }
-    if (!npcs.some(n => n.kind === 'woman' && n.alive)) { womanT -= dt; if (womanT <= 0) { spawn('woman'); womanT = 12; } }
+    if (living < npcCount && (spawnT <= 0 || living === 0)) { spawn('npc'); spawnT = npcCount > NPC_COUNT ? 1 : 4; }
+    if (womanOn && !npcs.some(n => n.kind === 'woman' && n.alive)) { womanT -= dt; if (womanT <= 0) { spawn('woman'); womanT = 12; } }
     else womanT = 12;
     const dead = npcs.filter(n => !n.alive);
     for (const n of dead) n.deadT += dt;
@@ -1139,6 +1141,13 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     setDriving(b) { driving = b; trigger = false; aiming = false; },
     vehicle: { npcs, hitByCar, ac: () => ac, master: () => master, noise: () => noise(), burst: (...a) => ac && burst(...a) },
     update, reload, select, punch,
+    // tryb mapy: obszar pojawiania się postaci (x, y Blendera), ile przechodniów, czy jest Basia; stare postacie znikają
+    setMode({ area: a, count = NPC_COUNT, woman = true }) {
+      for (const n of [...npcs]) removeNpc(n);
+      setArea(a); npcCount = count; womanOn = woman; spawnMin = count > NPC_COUNT ? 4 : 10;
+      for (let i = 0; i < Math.min(count, 16); i++) spawn('npc');
+      spawnT = 1; womanT = woman ? 3 : 1e9;
+    },
     press() { trigger = true; fire(); },
     release() { trigger = false; },
     toggleAim() { if (started && !cur.melee && !cur.grenade) aiming = !aiming; },

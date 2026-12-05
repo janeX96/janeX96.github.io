@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `testowa.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -173,3 +173,12 @@ Przechodnie i Basia są budowane przez `postacie.js`: ten sam system co kreator 
 głowa i twarz generowane automatycznie). Każdy przechodzień dostaje losowy opis (`losowyOpis()`), Basia ma stały (`BASIA`).
 Opis to zwykły JSON, taki sam jak „Kopiuj opis” w kreatorze. Trafienia liczą niewidoczne kapsuły na kościach,
 odcięta ręka lub noga leci razem ze swoim rękawem lub nogawką. Postacie z nagrania (scena główna) są bez zmian.
+
+## Postacie z nagrania jako manekiny i TEST MODE (5.12.2026)
+- Postacie z nagrania (Sztygard, Senior, Janek, Marek, Łukasz) są teraz manekinami z `postacie.js`. Ruch jest ten sam:
+  obroty kości z `data/anim.bin` idą wprost na kości manekina. Stary wygląd z Blendera: dopisz `?stare` do adresu.
+  Nie ma na razie ruchu ust ani okularów (manekin ich nie ma).
+- TEST MODE: na tablicy ogłoszeń wisi kartka „TEST MODE” z czerwonym przyciskiem (E albo ✋ z bliska).
+  Przenosi na mapę testową (`testowa.js`): park ze ścieżkami, fontanną, ławkami, koszami, latarniami, drzewami
+  i boiskiem z bramkami; około 20 losowych NPC (bez Basi), piłki, pachołki, skrzynki i beczki do kopania i strzelania.
+  Słupek „Powrót na Fuledę” przy miejscu startu odsyła z powrotem pod tablicę.

@@ -3,8 +3,11 @@ import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
 import { buildMieszkanie, carveScene, SPLIT } from './mieszkanie.js';
+import * as POST from './postacie.js';
+import { buildTestowa, kartkaTestMode } from './testowa.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
+const STARE = new URLSearchParams(location.search).has('stare');  // ?stare = postacie z nagrania w starym wyglądzie (porównanie)
 
 const $ = id => document.getElementById(id);
 const get = async (url, kind) => {
@@ -74,6 +77,7 @@ async function main() {
       mesh.name = S.materials[m.mat].name; envMeshes.push(mesh);
       if (!mats[m.mat].transparent) statics.push(mesh);
     } else {
+      if (!STARE) continue;            // postacie z nagrania: zamiast siatek z Blendera manekiny z postacie.js (niżej)
       g.setAttribute('skinIndex', new THREE.BufferAttribute(view(Uint8Array, m.si), 4));
       // Wagi zapisane jako bajty sumują się czasem do 254 lub 256 zamiast 255. Kości są w układzie świata
       // (ok. 11 m od środka), więc 1/255 błędu przesuwało wierzchołek o ~4 cm: stąd „kolce” na szyi.
@@ -153,12 +157,61 @@ async function main() {
     group.y += 0.5;
   }
 
+  // ---- postacie z nagrania jako manekiny (postacie.js): ruch z nagrania przeniesiony kość w kość.
+  // Kości w pliku = macierze skórowania (świat * poza * odwrotność spoczynku), więc ich obrót to obrót kości względem pozy
+  // spoczynkowej. Manekin w spoczynku ma wszystkie kości bez obrotu, więc dostaje te obroty wprost.
+  const AKTOR = {
+    Sztygard: { tusza: .45, skora: '#d4ac90', oczy: '#8e97a2', zarost: 'kilkudniowy', wlosy: { styl: 'lysiejace', kolor: '#cdcdca' },
+      twarz: { szer: 1.04, dl: 1.06, zuchwa: 1.1, nos: 1.25, policzki: .6, brwi: .7, uszy: 1.15, odst: .4 },
+      ubrania: { koszulka: { on: true, kolor: '#e1e1da' }, spodnie: { on: true, kolor: '#999790' }, buty: { on: true, kolor: '#0065ba' } } },
+    Senior: { tusza: .6, skora: '#d4b397', oczy: '#6a7480', wlosy: { styl: 'krotkie', kolor: '#c0c0c0' },
+      twarz: { szer: 1.06, dl: 1.02, zuchwa: .95, nos: 1.3, policzki: .3, broda: .3, uszy: 1.2, odst: .5 },
+      ubrania: { koszulka: { on: true, kolor: '#977345' }, spodnie: { on: true, kolor: '#818186' }, buty: { on: true, kolor: '#7c5930' }, czapka: { on: true, kolor: '#40382e' } } },
+    J_Janek: { tusza: .2, skora: '#e2c2af', oczy: '#7c654b', wlosy: { styl: 'krotkie', kolor: '#614b38' },
+      twarz: { szer: .96, dl: 1.04, zuchwa: 1, nos: 1.05, policzki: .5, broda: .55, uszy: 1, odst: .3 },
+      ubrania: { koszulka: { on: true, kolor: '#e3e3e2' }, spodnie: { on: true, kolor: '#6f9fb5' }, buty: { on: true, kolor: '#b8b8bd' } } },
+    M_Marek: { tusza: .35, skora: '#e2c2af', oczy: '#768e97', zarost: 'kilkudniowy', wlosy: { styl: 'krotkie', kolor: '#8e7355' },
+      twarz: { szer: 1.02, dl: 1, zuchwa: 1.15, nos: .95, policzki: .55, broda: .6, brwi: .6 },
+      ubrania: { koszulka: { on: true, kolor: '#b5b190' }, kurtka: { on: true, kolor: '#e3c700' }, spodnie: { on: true, kolor: '#8b907c' }, buty: { on: true, kolor: '#616165' }, czapka: { on: true, kolor: '#0d0d0f' } } },
+    L_Lukasz: { tusza: .25, skora: '#e1bfac', oczy: '#818e81', wlosy: { styl: 'krotkie', kolor: '#93734b' },
+      twarz: { szer: .98, dl: 1.08, zuchwa: .9, nos: 1.1, policzki: .4, broda: .45, uszy: 1.05, odst: .2 },
+      ubrania: { koszulka: { on: true, kolor: '#988ea4' }, spodnie: { on: true, kolor: '#5d5d61' }, buty: { on: true, kolor: '#73737c' }, czapka: { on: true, kolor: '#c7b58c' } } },
+  };
+  const NAZWY = ['hips', 'spine', 'chest', 'neck', 'head', 'upper_arm.L', 'forearm.L', 'hand.L', 'upper_arm.R', 'forearm.R', 'hand.R',
+    'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R'];
+  const RODZIC = Object.fromEntries(POST.SZKIELET.map(([n, p]) => [n, p]));
+  const aktorzy = STARE ? [] : S.chars.map(c => {
+    const opis = POST.opis({ wzrost: 178, nogi: 1.067, ...AKTOR[c.name] });
+    const model = POST.zbuduj(POST.generuj(opis), opis, { glowaNR: 64, glowaNC: 86 });
+    model.root.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    scene.add(model.root);
+    for (const pl of model.plachty) scene.add(pl.mesh);
+    return { model, start: true };
+  });
+  const qInv = new THREE.Quaternion(), hipV = new THREE.Vector3();
+  function pozaAktorow(dt) {
+    aktorzy.forEach((a, c) => {
+      const sk = skeletons[c], k = a.model.kosci, Q = n => sk.bones[NAZWY.indexOf(n) + 1].quaternion;
+      hipV.set(0, 0.95, 0).applyQuaternion(Q('hips')).add(sk.bones[1].position);
+      k.hips.position.copy(hipV); k.hips.quaternion.copy(Q('hips'));
+      for (const n of NAZWY.slice(1)) k[n].quaternion.copy(qInv.copy(Q(RODZIC[n])).invert().multiply(Q(n)));
+      a.model.root.updateMatrixWorld(true);
+      for (const pl of a.model.plachty) {
+        if (a.start || dt > 0.2) POST.startPlachty(pl, a.model);
+        else { POST.krokPlachty(pl, a.model, dt / 2); POST.krokPlachty(pl, a.model, dt / 2); }
+      }
+      a.start = false;
+    });
+  }
+
   // ---- chodzenie po terenie
   let W = S.walk, grid = new Int16Array(walkBuf), gravelTex = null;
+  let testMap = null;                   // mapa testowa (TEST MODE): własny płaski grunt daleko od Fuledy
   // Drugi poziom siatki (poddasze nad parterem): -32768 = brak piętra w tej komórce, -32767 = zamknięte (ściana, mebel).
   // ref = wysokość stóp: kto jest wyżej niż SPLIT, chodzi po górnym poziomie (tam, gdzie on istnieje).
   let grid2 = null;
   const ground = (x, z, ref) => {       // three: (x, y w górę, z) ; Blender: y = -z
+    if (testMap && testMap.inside(x, z)) return testMap.ground(x, z);
     const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((-z - W.y0) / W.cell);
     if (ix < 0 || iy < 0 || ix >= W.w || iy >= W.h) return null;
     const i = iy * W.w + ix;
@@ -533,6 +586,42 @@ async function main() {
   pose(0);
   const car = createCar({ scene, ground, walk: W, fps, golf });
   okolica.setAudio(fps.vehicle);
+
+  // ---- TEST MODE: mapa testowa, kartka z przyciskiem na tablicy ogłoszeń i słupek z powrotem
+  testMap = buildTestowa({ scene });
+  statics.push(...testMap.statics); okolica.shootables.push(...testMap.shootables);
+  const FULEDA_AREA = { x0: -25, x1: 60, y0: -18, y1: 60 };
+  let kartka = null;
+  {   // tablica ogłoszeń (po przesunięciu): przód zwrócony w stronę +z, kartka po prawej stronie, obok papierów
+    let x1 = -1e9, zf = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const m of envMeshes) {
+      if (m.name !== 'M_door_brown') continue;
+      const P = m.geometry.attributes.position.array;
+      for (let i = 0; i < P.length; i += 3) if (P[i] > 19.5 && P[i] < 21.6 && P[i + 2] > -5.6 && P[i + 2] < -4.7 && P[i + 1] > 0.8 && P[i + 1] < 2.2) {
+        x1 = Math.max(x1, P[i]); zf = Math.max(zf, P[i + 2]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]);
+      }
+    }
+    if (x1 > -1e8) kartka = kartkaTestMode({ scene, at: new THREE.Vector3(x1 - 0.2, (y0 + y1) / 2, zf + 0.012), normal: new THREE.Vector3(0, 0, 1) });
+  }
+  let testMode = false;
+  const moonP = moon.position.clone(), moonT = moon.target.position.clone();
+  function przenies(doTestu) {
+    testMode = doTestu;
+    const off = doTestu ? testMap.root.position : new THREE.Vector3();
+    moon.position.copy(moonP).add(off); moon.target.position.copy(moonT).add(off); moon.target.updateMatrixWorld();
+    if (doTestu) { const s = testMap.spawn; pos.set(s.pos.x, 0, s.pos.z); yaw = s.yaw; fps.setMode({ area: testMap.area, count: 20, woman: false }); }
+    else { const b = kartka ? kartka.btnPos : new THREE.Vector3(20.6, 0, -5); pos.set(b.x, 0, b.z + 1.4); yaw = 0; fps.setMode({ area: FULEDA_AREA, count: 4, woman: true }); }
+    feet = surface(pos.x, pos.z) ?? 0; vy = 0; onGround = true; hvx = hvz = 0; pitch = -0.05;
+  }
+  // przycisk w zasięgu ręki: odległość od oczu i patrzenie mniej więcej w jego stronę
+  const camFwd = new THREE.Vector3();
+  function przycisk() {
+    if (car.driving) return null;
+    const b = testMode ? testMap.backBtnPos : kartka?.btnPos; if (!b) return null;
+    const d = camera.position.distanceTo(b); if (d > 2.2) return null;
+    camera.getWorldDirection(camFwd); if (camFwd.dot(b.clone().sub(camera.position).normalize()) < 0.5) return null;
+    return testMode ? 'Powrót na Fuledę' : 'TEST MODE: mapa testowa';
+  }
   const camRay = new THREE.Raycaster(), camDir = new THREE.Vector3();
   const camBlockers = statics.filter(m => !/grass|lawn|road|terrain|gravel|sand|dirt|ground|path/i.test(m.name) && (m.geometry.index?.count ?? m.geometry.attributes.position.count) < 300000);
   let touchHand = false, touchHorn = false;
@@ -542,6 +631,7 @@ async function main() {
     hand: keys.has('Space') || touchHand, horn: keys.has('KeyH') || touchHorn,
   });
   function interact() {
+    if (przycisk()) { przenies(!testMode); return; }
     if (car.driving || car.near(pos)) { toggleCar(); return; }
     const d = mieszkanie.doors.nearest(pos.x, -pos.z, feet);
     if (d) mieszkanie.doors.toggle(d);
@@ -668,7 +758,7 @@ async function main() {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = audio.currentTime;            // nagranie jest zegarem animacji
-    pose(t);
+    pose(t); pozaAktorow(dt);
     if (sound) sound.position.copy(group);
     const nearCar = car.update(dt, carInput(), car.driving ? null : camera.position);
     if (car.driving) {        // widok zza kierownicy; mysz rozgląda się względem auta
@@ -692,16 +782,18 @@ async function main() {
       const d = mieszkanie.doors.nearest(n.root.position.x, -n.root.position.z, n.root.position.y, 1.2);
       if (d && !d.open) mieszkanie.doors.toggle(d);
     }
-    { const d = !car.driving && !nearCar ? mieszkanie.doors.nearest(pos.x, -pos.z, feet) : null;
-      useHint.style.display = d ? '' : 'none';
-      if (d) useHint.textContent = `${fine ? 'E' : '✋'} – ${d.open ? 'zamknij' : 'otwórz'} drzwi`; }
+    { const d = !car.driving && !nearCar ? mieszkanie.doors.nearest(pos.x, -pos.z, feet) : null, b = przycisk();
+      useHint.style.display = d || b ? '' : 'none';
+      if (b) useHint.textContent = `${fine ? 'E' : '✋'} – ${b}`;
+      else if (d) useHint.textContent = `${fine ? 'E' : '✋'} – ${d.open ? 'zamknij' : 'otwórz'} drzwi`; }
     fps.update(dt);
     okolica.updateBalls(dt, car.driving ? null : new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz }, car);
+    if (testMode) testMap.update(dt, new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz });
     if (!seeking) $('seek').value = t;
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, setView: (x, z, y, p, ref = 0) => { pos.set(x, 0, z); feet = surface(x, z, ref) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
+  window.__dbg = { przenies, get testMode() { return testMode; }, testMap, kartka, aktorzy, pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, setView: (x, z, y, p, ref = 0) => { pos.set(x, 0, z); feet = surface(x, z, ref) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';
