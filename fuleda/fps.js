@@ -1,6 +1,7 @@
 // Tryb FPS: strzelba, obrażenia, krew, fikcyjne postacie (kobieta i przechodnie).
 // Postacie z nagrania (prawdziwe osoby) NIE są celem: pociski przez nie przechodzą.
 import * as THREE from 'three';
+import * as POST from './postacie.js';      // nowe postacie NPC: manekin z zawiasami, ubrania jako osobne warstwy
 
 const TAU = Math.PI * 2;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a);
@@ -115,102 +116,41 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   const mats = new Map();
   const mat = c => { if (!mats.has(c)) mats.set(c, new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })); return mats.get(c); };
   const BOX = new THREE.BoxGeometry(1, 1, 1), SPH = new THREE.SphereGeometry(1, 14, 10), CYL = new THREE.CylinderGeometry(1, 1, 1, 10);
-  const HAIR = new THREE.SphereGeometry(1, 14, 8, 0, TAU, 0, Math.PI * 0.56);
+  SPH.userData.wspolna = BOX.userData.wspolna = CYL.userData.wspolna = true;
   function piece(geo, color, sx, sy, sz, x, y, z, parent) {
     const m = new THREE.Mesh(geo, mat(color)); m.scale.set(sx, sy, sz); m.position.set(x, y, z);
     m.castShadow = true; parent.add(m); return m;
   }
 
-  // Niska, gruba, czarne spodnie, biała koszulka z krótkim rękawem, czarne włosy, pulchna głowa, wyłupiaste oczy.
-  const WOMAN = { leg: 0.64, th: 0.56, w: 0.5, d: 0.36, belly: true, hr: 0.135, hw: 1.16, eye: 0.034, bulge: 1.0,
-    aw: 0.115, arm: 0.5, sleeve: 0.13, lw: 0.19, skin: 0xe2b396, shirt: 0xf2f2ee, pants: 0x161616, shoe: 0x2a2a2a,
-    hairC: 0x0b0b0b, hairLong: true, sleeveLong: false };
-  const SKIN = [0xe8bfa3, 0xdcae8f, 0xc99474, 0xb07a58, 0xf1cdb3];
-  const SHIRT = [0x5a6b3a, 0x7a2e2e, 0x2e4a7a, 0x6b5a3a, 0x8a8a80, 0x3d3d45, 0x9a6a2a, 0x4f2f5a, 0xb8b0a0];
-  const PANTS = [0x2b3550, 0x3a3328, 0x222222, 0x4a4a42, 0x3b2a1f];
-  const HAIRC = [0x2a1a10, 0x4a3020, 0x111111, 0x8a6a3a, 0x9a9a9a, 0x5a3a1a];
-  function randomSpec() {
-    const k = rnd(0.92, 1.1);
-    return { leg: 0.86 * k, th: 0.6 * k, w: rnd(0.36, 0.46), d: rnd(0.22, 0.3), belly: Math.random() < 0.3,
-      hr: rnd(0.11, 0.125), hw: rnd(0.95, 1.08), eye: 0.022, bulge: 0.85, aw: 0.1, arm: 0.6 * k,
-      sleeve: 0.15, sleeveLong: Math.random() < 0.6, lw: 0.15, skin: pick(SKIN), shirt: pick(SHIRT),
-      pants: pick(PANTS), shoe: 0x1f1a16, hairC: pick(HAIRC), hairLong: Math.random() < 0.25, walk: rnd(1.0, 1.5) };
-  }
-
+  // Postacie budowane przez postacie.js (ten sam system co kreator postacie/kreator_postaci.html).
+  // Basia: niska, gruba, czarne spodnie, biała koszulka z krótkim rękawem, czarne włosy, wyłupiaste oczy.
   const hitMeshes = [];
-  // Gładkie bryły: kapsuły i spłaszczone kule zamiast pudełek; łokcie i kolana zginają się przy chodzie.
-  const capCache = new Map();
-  const capsule = (r, L) => {
-    const k = `${r.toFixed(3)}_${L.toFixed(3)}`;
-    if (!capCache.has(k)) capCache.set(k, new THREE.CapsuleGeometry(r, Math.max(0.001, L - 2 * r), 6, 14));
-    return capCache.get(k);
-  };
-  // odcinek kończyny wiszący w dół od punktu zaczepienia
-  const seg = (parent, color, r, L, y0 = 0, sx = 1, sz = 1) => {
-    const m = new THREE.Mesh(capsule(r, L), mat(color)); m.position.y = y0 - L / 2; m.scale.set(sx, 1, sz);
-    m.castShadow = true; parent.add(m); return m;
-  };
   function build(s, npc) {
-    const root = new THREE.Group(), body = new THREE.Group();
-    root.add(body); body.position.y = s.leg;
-    const torso = new THREE.Group(); body.add(torso);
-    // tułów: kapsuła spłaszczona w przód-tył, biodra w kolorze spodni
-    const tr = s.d / 2, tl = s.th + 0.02;
-    const chest = new THREE.Mesh(capsule(tr, tl), mat(s.shirt)); chest.scale.set(s.w / s.d, 1, 1);
-    chest.position.y = tl / 2 + 0.02; chest.castShadow = true; torso.add(chest);
-    piece(SPH, s.pants, s.w * 0.52, 0.14, s.d * 0.54, 0, 0.07, 0, torso);
-    if (s.belly) piece(SPH, s.shirt, s.w * 0.42, s.th * 0.3, s.d * 0.5, 0, s.th * 0.34, s.d * 0.18, torso);
-    if (s.chest) piece(SPH, s.shirt, s.w * 0.4, s.th * 0.17, s.d * 0.42, 0, s.th * 0.66, s.d * 0.16, torso);
-
-    const head = new THREE.Group(); head.position.y = s.th; body.add(head);
-    piece(CYL, s.skin, 0.055, 0.12, 0.055, 0, 0.05, 0, head);
-    const r = s.hr, hy = 0.08 + r;
-    piece(SPH, s.skin, r * s.hw, r * 1.1, r * 1.02, 0, hy, 0, head);
-    piece(SPH, s.skin, r * 0.62 * s.hw, r * 0.45, r * 0.7, 0, hy - r * 0.62, r * 0.18, head);     // żuchwa
-    const hair = piece(HAIR, s.hairC, r * s.hw * 1.07, r * 1.14, r * 1.09, 0, hy + 0.005, -0.012, head);
-    hair.rotation.x = -0.35;
-    if (s.hairLong) piece(SPH, s.hairC, r * s.hw * 1.0, r * 1.15, r * 0.55, 0, hy - r * 0.35, -r * 0.55, head);
-    for (const sx of [-1, 1]) {
-      piece(SPH, s.skin, r * 0.16, r * 0.28, r * 0.12, sx * r * s.hw * 0.98, hy, 0, head);            // uszy
-      const ez = r * 0.8 + s.eye * 0.3 * s.bulge;
-      piece(SPH, 0xf4f4ee, s.eye, s.eye, s.eye * 0.8, sx * r * 0.37, hy + r * 0.12, ez, head);
-      piece(SPH, 0x0d0d0d, s.eye * 0.45, s.eye * 0.45, s.eye * 0.4, sx * r * 0.37, hy + r * 0.12, ez + s.eye * 0.7, head);
-      const brow = piece(BOX, s.hairC, r * 0.38, r * 0.07, r * 0.08, sx * r * 0.37, hy + r * 0.36, r * 0.92, head);
-      brow.rotation.z = -sx * 0.12;
+    const def = POST.generuj(s.opis), model = POST.zbuduj(def, s.opis, { glowaNR: 48, glowaNC: 64 }), k = model.kosci, w = def.wym, H = def.H;
+    // wymiary używane przez ruch, upadek i odcięte części
+    Object.assign(s, { leg: w.LL, d: Math.max(w.cd, w.pd) + 2 * w.o2, w: w.cw, hr: .07 * H, aw: 2 * (w.ra0 + w.o2), lw: 2 * (w.rt0 + w.o1) });
+    const gb = s.opis.garb || 0;          // przygarbienie: stała poza kręgosłupa
+    k.spine.rotation.x = .22 * gb; k.chest.rotation.x = .2 * gb; k.neck.rotation.x = -.25 * gb; k.head.rotation.x = -.12 * gb;
+    model.root.traverse(m => { if (m.isMesh) m.castShadow = true; });
+    // ten sam układ co wcześniej: body = biodra, ramię = kość ramienia (łokieć = przedramię), noga = udo (kolano = podudzie)
+    const arms = ['L', 'R'].map(L => { const a = k[`upper_arm.${L}`]; a.userData.side = L === 'L' ? 1 : -1; a.userData.elbow = k[`forearm.${L}`]; return a; });
+    const legs = ['L', 'R'].map(L => { const l = k[`thigh.${L}`]; l.userData.knee = k[`shin.${L}`]; return l; });
+    const parts = { head: k.neck, torso: k.chest, armL: arms[0], armR: arms[1], legL: legs[0], legR: legs[1] };
+    // trafienia: niewidoczne kapsuły na kościach (ubrania i ciało nie biorą udziału w raycaście)
+    for (const m of POST.strefyTrafien(model)) { m.userData.hit = { npc, part: m.userData.strefa }; hitMeshes.push(m); }
+    return { root: model.root, body: k.hips, parts, arms, legs, model };
+  }
+  // ograniczenia zawiasów (jak w kreatorze): kąt poza zakresem idzie do bliższej granicy
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  function clampKat(a, lo, hi) {
+    a = wrap(a); if (a >= lo && a <= hi) return a;
+    const d = x => Math.abs(wrap(a - x)); return d(lo) < d(hi) ? lo : hi;
+  }
+  function limituj(npc) {
+    for (const b of [...npc.arms, ...npc.legs, ...npc.arms.map(a => a.userData.elbow), ...npc.legs.map(l => l.userData.knee)]) {
+      const l = POST.LIMITY[b.name]; if (!l || b.userData.off) continue;
+      b.rotation.x = clampKat(b.rotation.x, l[0], l[1]); b.rotation.z = clampKat(b.rotation.z, l[2], l[3]);
     }
-    piece(SPH, s.skin, r * 0.13, r * 0.22, r * 0.2, 0, hy - r * 0.08, r * 1.0, head);             // nos
-    piece(SPH, 0x6a2a2a, r * 0.3, r * 0.06, r * 0.08, 0, hy - r * 0.45, r * 0.9, head);            // usta
-
-    const arms = [], legs = [];
-    const ua = s.arm * 0.46, fa = s.arm * 0.42, ar = s.aw / 2;
-    for (const sx of [-1, 1]) {
-      const a = new THREE.Group(); a.position.set(sx * (s.w / 2 + ar * 0.6), s.th - 0.04, 0); body.add(a);
-      a.userData.side = sx;
-      piece(SPH, s.shirt, ar * 1.15, ar * 1.1, ar * 1.12, 0, 0, 0, a);                                // bark
-      if (s.sleeveLong) seg(a, s.shirt, ar * 1.08, ua + 0.02, 0.02);
-      else { seg(a, s.shirt, ar * 1.2, s.sleeve + 0.03, 0.02); seg(a, s.skin, ar * 0.95, ua, 0); }
-      const el = new THREE.Group(); el.position.y = -ua + ar * 0.4; a.add(el); a.userData.elbow = el;
-      seg(el, s.sleeveLong ? s.shirt : s.skin, ar * (s.sleeveLong ? 1.0 : 0.85), fa, 0);
-      const hand = new THREE.Group(); hand.position.y = -fa + 0.01; el.add(hand);
-      piece(SPH, s.skin, ar * 0.95, 0.055, ar * 0.55, 0, -0.04, 0, hand);                             // dłoń
-      const th = new THREE.Mesh(capsule(0.012, 0.05), mat(s.skin)); th.position.set(-sx * ar * 0.4, -0.025, ar * 0.5);
-      th.rotation.x = 0.5; hand.add(th);                                                                // kciuk
-      arms.push(a);
-
-      const lr = s.lw / 2, thl = s.leg * 0.5, shl = s.leg * 0.5 - 0.07;
-      const l = new THREE.Group(); l.position.set(sx * s.w * 0.24, 0.02, 0); body.add(l);
-      seg(l, s.pants, lr * 1.12, thl + 0.03, 0.02);
-      const kn = new THREE.Group(); kn.position.y = -thl + lr * 0.3; l.add(kn); l.userData.knee = kn;
-      seg(kn, s.pants, lr, shl + 0.02, 0.01, 1, 1.05);
-      const foot = new THREE.Group(); foot.position.y = -shl - 0.02; kn.add(foot);
-      piece(SPH, s.shoe, lr * 1.05, 0.055, 0.13, 0, -0.02, 0.05, foot);                                 // but
-      piece(BOX, 0x141210, lr * 1.9, 0.018, 0.25, 0, -0.065, 0.05, foot);                              // podeszwa
-      legs.push(l);
-    }
-    const parts = { head, torso, armL: arms[0], armR: arms[1], legL: legs[0], legR: legs[1] };
-    for (const [part, g] of Object.entries(parts))
-      g.traverse(m => { if (m.isMesh) { m.userData.hit = { npc, part }; hitMeshes.push(m); } });
-    return { root, body, parts, arms, legs };
   }
 
   // obszar, w którym pojawiają się postacie (Blender x, y); domyślnie cała siatka
@@ -242,14 +182,17 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     if (!p) return null;
     const npc = { kind, alive: true, prone: false, limbs: 0, legsLost: 0, torso: 0, dist: rnd(0, 5), target: null,
       heading: rnd(0, TAU), panic: 0, stuck: 0, voiceT: rnd(0.5, 2), deadT: 0, hurt: false };
-    npc.s = kind === 'woman' ? WOMAN : randomSpec();
+    npc.s = { opis: kind === 'woman' ? POST.BASIA : POST.losowyOpis(), walk: rnd(1.0, 1.5) };
     Object.assign(npc, build(npc.s, npc));
-    npc.root.position.copy(p);
+    npc.root.position.copy(p); npc.root.rotation.y = npc.heading;
     scene.add(npc.root); npcs.push(npc);
+    npc.root.updateMatrixWorld(true);
+    for (const pl of npc.model.plachty) { scene.add(pl.mesh); POST.startPlachty(pl, npc.model); }
     return npc;
   }
   function removeNpc(npc) {
-    scene.remove(npc.root);
+    scene.remove(npc.root); POST.zwolnij(npc.root);
+    for (const pl of npc.model.plachty) { scene.remove(pl.mesh); pl.mesh.geometry.dispose(); }
     npc.root.traverse(m => { const i = hitMeshes.indexOf(m); if (i >= 0) hitMeshes.splice(i, 1); });
     if (npc.panner) npc.panner.disconnect();
     npcs.splice(npcs.indexOf(npc), 1);
@@ -309,7 +252,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     npc.legs.forEach((l, i) => { if (l.userData.off) return; const kn = l.userData.knee; kn.rotation.x = lerp(kn.rotation.x, typeof knee === 'number' ? knee : knee(i), k); });
     npc.arms.forEach((a, i) => { if (a.userData.off) return; const el = a.userData.elbow; el.rotation.x = lerp(el.rotation.x, typeof elbow === 'number' ? elbow : elbow(i), k); });
   }
-  function animate(npc, dt) {
+  function animate(npc, dt) { animateRaw(npc, dt); limituj(npc); }
+  function animateRaw(npc, dt) {
     const { body, arms, legs, s } = npc, k = Math.min(1, dt * 7), woman = npc.kind === 'woman';
     const ph = npc.dist / (s.leg * 1.4) * Math.PI;
     const run = npc.alive && !npc.prone && (woman || npc.panic > 0);
@@ -341,7 +285,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     body.position.y = s.leg + Math.abs(Math.sin(ph)) * (run ? 0.05 : 0.02);
     legs.forEach((l, i) => { l.rotation.x = Math.sin(ph + i * Math.PI) * amp; });
     arms.forEach((a, i) => {
-      if (woman) { a.rotation.x = -2.5 + Math.sin(ph * 0.7 + i * 2) * 0.6; a.rotation.z = a.userData.side * (0.35 + Math.sin(ph + i) * 0.2); }
+      if (woman) { a.rotation.x = -2.05 + Math.sin(ph * 0.7 + i * 2) * 0.45; a.rotation.z = a.userData.side * (0.35 + Math.sin(ph + i) * 0.2); }
       else { a.rotation.x = -Math.sin(ph + i * Math.PI) * amp * 0.8; a.rotation.z = a.userData.side * 0.05; }
     });
   }
@@ -430,7 +374,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
       }
     }
     while (debris.length > 50) {
-      const d = debris.shift(); scene.remove(d.o);
+      const d = debris.shift(); scene.remove(d.o); POST.zwolnij(d.o);
       d.o.traverse(m => { const i = debrisMeshes.indexOf(m); if (i >= 0) debrisMeshes.splice(i, 1); });
     }
   }
@@ -447,18 +391,24 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     if (!g || g.userData.off) return false;
     g.userData.off = true;
     g.traverse(m => { const i = hitMeshes.indexOf(m); if (i >= 0) hitMeshes.splice(i, 1); });
-    const s = npc.s, joint = g.position.clone();
+    const s = npc.s, joint = g.position.clone(), base = g.parent;      // kikut na kości, z której część odpadła
     const head = part === 'head', arm = part.startsWith('arm');
     const cr = head ? 0.065 : arm ? s.aw * 0.6 : s.lw * 0.6;
-    piece(SPH, 0x5a0606, cr, cr * 0.5, cr, joint.x, joint.y, joint.z, npc.body);
-    npc.body.updateWorldMatrix(true, true);
+    piece(SPH, 0x5a0606, cr, cr * 0.5, cr, joint.x, joint.y, joint.z, base);
+    npc.root.updateWorldMatrix(true, true);
     scene.attach(g);
+    // ubranie tej części (rękaw, nogawka) leci razem z nią; nogawka przestaje trzymać się bioder
+    const ubr = npc.model.ubrania[part] || [], bi = npc.model.bi;
+    for (const m of ubr) {
+      if (!arm && !head) { const si = m.geometry.attributes.skinIndex, bt = bi[g.name]; for (let i = 0; i < si.array.length; i++) if (si.array[i] === bi.hips) si.array[i] = bt; si.needsUpdate = true; }
+      g.add(m);
+    }
     const deb = { o: g, v: dir.clone().multiplyScalar(rnd(2.5, 4.5)).add(V(rnd(-1, 1), rnd(2, 4), rnd(-1, 1))),
       w: V(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), rest: false, r: head ? s.hr : (arm ? s.aw : s.lw) / 2 };
     debris.push(deb);
     g.traverse(m => { if (m.isMesh) { m.userData.hit = null; m.userData.deb = deb; debrisMeshes.push(m); } });
     const dl = head ? V(0, 1, 0) : arm ? V(g.userData.side, 0.6, 0).normalize() : V(0, -1, -0.2).normalize();
-    emitters.push({ o: npc.body, p: joint.clone().addScaledVector(dl, 0.02), d: dl, t: 0, dur: head ? 10 : 8, k: head ? 1.4 : 1 });
+    emitters.push({ o: base, p: joint.clone().addScaledVector(dl, 0.02), d: dl, t: 0, dur: head ? 10 : 8, k: head ? 1.4 : 1 });
     emitters.push({ o: g, p: V(), d: V(0, head ? -1 : 1, 0), t: 0, dur: 2.5, k: 0.35 });
     return true;
   }
@@ -1164,6 +1114,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
       if (npc.knock > 0) npc.knock -= dt;
       else if (npc.alive && !npc.freeze) { npc.panic = Math.max(0, npc.panic - dt); move(npc, dt); }
       animate(npc, dt);
+      if (npc.model.plachty.length) {      // kurtka: wolne przody z fizyką (bliżej gęściej)
+        npc.root.updateMatrixWorld(true);
+        const near = camera.position.distanceTo(npc.root.position) < 20;
+        for (const pl of npc.model.plachty) { if (near) { POST.krokPlachty(pl, npc.model, dt / 2); POST.krokPlachty(pl, npc.model, dt / 2); } else POST.krokPlachty(pl, npc.model, dt); }
+      }
       if (npc.kind === 'woman' && npc.alive && ac && started) {
         if (!npc.panner) npc.panner = panner(npc.root.position, 3);
         setPos(npc.panner, V(0, npc.prone ? 0.3 : 1.3, 0).add(npc.root.position));

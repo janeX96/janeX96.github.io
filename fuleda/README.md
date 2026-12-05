@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -166,3 +166,10 @@ i do sypialni. Łazienka sięga aż pod skos: po lewej prysznic, umywalka z lust
 i biały grzejnik drabinkowy. Taras jest o 1,8 m dłuższy wzdłuż szczytu i 0,5 m szerszy (rozciągnięty przy wczytaniu sceny,
 `TER` w `mieszkanie.js`); budynek ma tę samą wielkość. Usunięta świecąca szyba sceny, która zasłaniała otwarte drzwi tarasowe.
 Kopia mieszkania z gry do Blendera: `Desktop\Akcja na Fuledzie - projektlender_gra\mieszkanie_gra.blend`.
+
+## Nowe postacie NPC (postacie.js, 5.12.2026)
+Przechodnie i Basia są budowane przez `postacie.js`: ten sam system co kreator `postacie/kreator_postaci.html`
+(manekin ze sztywnymi częściami i zawiasami jak w lalkach, ubrania jako osobne warstwy, kurtka z fizyką przodów,
+głowa i twarz generowane automatycznie). Każdy przechodzień dostaje losowy opis (`losowyOpis()`), Basia ma stały (`BASIA`).
+Opis to zwykły JSON, taki sam jak „Kopiuj opis” w kreatorze. Trafienia liczą niewidoczne kapsuły na kościach,
+odcięta ręka lub noga leci razem ze swoim rękawem lub nogawką. Postacie z nagrania (scena główna) są bez zmian.
