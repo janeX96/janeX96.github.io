@@ -58,6 +58,8 @@ async function main() {
   let base = 0;
   const envMeshes = [];  // całe otoczenie (także szyby), do poprawek przy wczytaniu
   const statics = [];   // tylko otoczenie zatrzymuje pociski; postacie z nagrania nie są celem
+  const DETAL_RIG = /^(M_Sztygard_pants|M_Senior_belt|M_sock)$/, DETAL_KOSC = /^(M_print_red|M_\w+_lens2|M_\w+_frame2|M_M_Marek_cord|M_M_Marek_panel|M_L_Lukasz_hat)$/;
+  const origOczy = [], detale = [];
   const skeletons = S.chars.map(c => {
     const bones = Array.from({ length: c.bones }, () => { const b = new THREE.Bone(); scene.add(b); return b; });
     const sk = { bones, base, skeleton: new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), morphs: [] };
@@ -77,7 +79,22 @@ async function main() {
       mesh.name = S.materials[m.mat].name; envMeshes.push(mesh);
       if (!mats[m.mat].transparent) statics.push(mesh);
     } else {
-      if (!STARE) continue;            // postacie z nagrania: zamiast siatek z Blendera manekiny z postacie.js (niżej)
+      // postacie z nagrania: zamiast siatek z Blendera manekiny z postacie.js (niżej). Z oryginału zostają szczegóły:
+      // na kościach rigu (opuszczone spodnie Sztygarda, pasek, skarpety) albo przeniesione na manekina (napis, okulary, kapelusz, sznurki)
+      const nm = S.materials[m.mat].name;
+      if (!STARE) {
+        if (nm === 'M_eyewhite') {     // środek oczu oryginału: punkt odniesienia dla okularów i kapelusza
+          const P = view(Float32Array, m.p), e = origOczy[m.char] = origOczy[m.char] || { L: [0, 0, 0, 0], R: [0, 0, 0, 0] };
+          for (let i = 0; i < P.length; i += 3) { const o = P[i] > 0 ? e.L : e.R; o[0] += P[i]; o[1] += P[i + 1]; o[2] += P[i + 2]; o[3]++; }
+          continue;
+        }
+        if (DETAL_KOSC.test(nm)) {
+          g.setAttribute('position', new THREE.BufferAttribute(view(Float32Array, m.p).slice(), 3));
+          detale.push({ mesh: new THREE.Mesh(g, mats[m.mat]), char: m.char, kosc: view(Uint8Array, m.si)[0] });
+          continue;
+        }
+        if (!DETAL_RIG.test(nm)) continue;
+      }
       g.setAttribute('skinIndex', new THREE.BufferAttribute(view(Uint8Array, m.si), 4));
       // Wagi zapisane jako bajty sumują się czasem do 254 lub 256 zamiast 255. Kości są w układzie świata
       // (ok. 11 m od środka), więc 1/255 błędu przesuwało wierzchołek o ~4 cm: stąd „kolce” na szyi.
@@ -162,20 +179,20 @@ async function main() {
   // spoczynkowej. Manekin w spoczynku ma wszystkie kości bez obrotu, więc dostaje te obroty wprost.
   const AKTOR = {
     Sztygard: { tusza: .45, skora: '#d4ac90', oczy: '#8e97a2', zarost: 'kilkudniowy', wlosy: { styl: 'lysiejace', kolor: '#cdcdca' },
-      twarz: { szer: 1.04, dl: 1.06, zuchwa: 1.1, nos: 1.25, policzki: .6, brwi: .7, uszy: 1.15, odst: .4 },
-      ubrania: { koszulka: { on: true, kolor: '#e1e1da' }, spodnie: { on: true, kolor: '#999790' }, buty: { on: true, kolor: '#0065ba' } } },
+      twarz: { szer: 1.04, dl: 1.06, zuchwa: 1.1, nos: 1.25, policzki: .6, brwi: .7, uszy: 1.15, odst: .4 },     // spodnie opuszczone: zostają z oryginału (na łydkach)
+      ubrania: { koszulka: { on: true, kolor: '#e1e1da' }, spodnie: { on: true, typ: 'majtki', kolor: '#e3e3e4' }, buty: { on: true, kolor: '#0065ba' } } },
     Senior: { tusza: .6, skora: '#d4b397', oczy: '#6a7480', wlosy: { styl: 'krotkie', kolor: '#c0c0c0' },
       twarz: { szer: 1.06, dl: 1.02, zuchwa: .95, nos: 1.3, policzki: .3, broda: .3, uszy: 1.2, odst: .5 },
       ubrania: { koszulka: { on: true, kolor: '#977345' }, spodnie: { on: true, kolor: '#818186' }, buty: { on: true, kolor: '#7c5930' }, czapka: { on: true, kolor: '#40382e' } } },
     J_Janek: { tusza: .2, skora: '#e2c2af', oczy: '#7c654b', wlosy: { styl: 'krotkie', kolor: '#614b38' },
       twarz: { szer: .96, dl: 1.04, zuchwa: 1, nos: 1.05, policzki: .5, broda: .55, uszy: 1, odst: .3 },
-      ubrania: { koszulka: { on: true, kolor: '#e3e3e2' }, spodnie: { on: true, kolor: '#6f9fb5' }, buty: { on: true, kolor: '#b8b8bd' } } },
+      ubrania: { koszulka: { on: true, kolor: '#e3e3e2' }, spodnie: { on: true, typ: 'krotkie', kolor: '#ffffff', mapa: 'data/tex/M_J_Janek_pants_img.png' }, buty: { on: true, kolor: '#b8b8bd' } } },
     M_Marek: { tusza: .35, skora: '#e2c2af', oczy: '#768e97', zarost: 'kilkudniowy', wlosy: { styl: 'krotkie', kolor: '#8e7355' },
       twarz: { szer: 1.02, dl: 1, zuchwa: 1.15, nos: .95, policzki: .55, broda: .6, brwi: .6 },
-      ubrania: { koszulka: { on: true, kolor: '#b5b190' }, kurtka: { on: true, kolor: '#e3c700' }, spodnie: { on: true, kolor: '#8b907c' }, buty: { on: true, kolor: '#616165' }, czapka: { on: true, kolor: '#0d0d0f' } } },
+      ubrania: { koszulka: { on: true, kolor: '#e3c700' }, kurtka: { on: true, kolor: '#9a9670' }, spodnie: { on: true, kolor: '#8b907c' }, buty: { on: true, kolor: '#616165' }, czapka: { on: true, kolor: '#0d0d0f' } } },
     L_Lukasz: { tusza: .25, skora: '#e1bfac', oczy: '#818e81', wlosy: { styl: 'krotkie', kolor: '#93734b' },
       twarz: { szer: .98, dl: 1.08, zuchwa: .9, nos: 1.1, policzki: .4, broda: .45, uszy: 1.05, odst: .2 },
-      ubrania: { koszulka: { on: true, kolor: '#988ea4' }, spodnie: { on: true, kolor: '#5d5d61' }, buty: { on: true, kolor: '#73737c' }, czapka: { on: true, kolor: '#c7b58c' } } },
+      ubrania: { koszulka: { on: true, kolor: '#ffffff', mapa: 'data/tex/M_L_Lukasz_shirt_img.png' }, spodnie: { on: true, typ: 'krotkie', kolor: '#5d5d61' }, buty: { on: true, kolor: '#73737c' } } },
   };
   const NAZWY = ['hips', 'spine', 'chest', 'neck', 'head', 'upper_arm.L', 'forearm.L', 'hand.L', 'upper_arm.R', 'forearm.R', 'hand.R',
     'thigh.L', 'shin.L', 'foot.L', 'thigh.R', 'shin.R', 'foot.R'];
@@ -186,8 +203,37 @@ async function main() {
     model.root.traverse(m => { if (m.isMesh) m.castShadow = true; });
     scene.add(model.root);
     for (const pl of model.plachty) scene.add(pl.mesh);
-    return { model, start: true };
+    // pozycje spoczynkowe kości manekina (świat), zanim ruszy animacja
+    model.root.updateMatrixWorld(true);
+    const spocz = n => model.kosci[n].getWorldPosition(new THREE.Vector3());
+    return { model, start: true, spocz: { head: spocz('head'), chest: spocz('chest'), neck: spocz('neck') } };
   });
+  // szczegóły z oryginału przeniesione na manekina: na kości głowy (wg oczu) albo na przód koszulki (wg szyi)
+  for (const d of detale) {
+    const a = aktorzy[d.char]; if (!a) continue;
+    const P = d.mesh.geometry.attributes.position.array, mod = a.model;
+    if (d.kosc === 5) {
+      const o = origOczy[d.char], oL = o.L.map(v => v / o.L[3]), oR = o.R.map(v => v / o.R[3]);
+      const oc = [0, 1, 2].map(i => (oL[i] + oR[i]) / 2), [n0, n1] = mod.glowa.userData.oczy, h = a.spocz.head;
+      const nc = [0, 1, 2].map(i => (n0[i] + n1[i]) / 2 + h.getComponent(i)), sk = Math.abs(n0[0] - n1[0]) / Math.abs(oL[0] - oR[0]);
+      for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) P[i + k] = nc[k] + (P[i + k] - oc[k]) * sk - h.getComponent(k);
+      mod.kosci.head.add(d.mesh);
+    } else {
+      // przód koszulki manekina na danej wysokości (spoczynek): najdalszy do przodu punkt środka tułowia
+      const dy = a.spocz.neck.y - 1.5, front = new Map(), det = new Map(), bin = y => Math.round(y * 100);
+      for (const m of mod.ubrania.torso || []) { const Q = m.geometry.attributes.position.array;
+        for (let i = 0; i < Q.length; i += 3) if (Math.abs(Q[i]) < .04) { const b = bin(Q[i + 1]); front.set(b, Math.max(front.get(b) ?? -1, Q[i + 2])); } }
+      for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) < .04) { const b = bin(P[i + 1]); det.set(b, Math.max(det.get(b) ?? -1, P[i + 2])); }
+      const near = (M, b) => { for (let r = 0; r < 30; r++) { if (M.has(b - r)) return M.get(b - r); if (M.has(b + r)) return M.get(b + r); } return 0; };
+      const c = a.spocz.chest;
+      for (let i = 0; i < P.length; i += 3) {
+        const y = P[i + 1], dz = near(front, bin(y + dy)) + .004 - near(det, bin(y));
+        P[i] -= c.x; P[i + 1] = y + dy - c.y; P[i + 2] += dz - c.z;
+      }
+      mod.kosci.chest.add(d.mesh);
+    }
+    d.mesh.geometry.attributes.position.needsUpdate = true; d.mesh.geometry.computeBoundingSphere(); d.mesh.castShadow = true;
+  }
   const qInv = new THREE.Quaternion(), hipV = new THREE.Vector3();
   function pozaAktorow(dt) {
     aktorzy.forEach((a, c) => {

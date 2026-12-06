@@ -160,8 +160,8 @@ function generuj(s) {
     for (let y = ys; y >= yEnd - 1e-6; y -= st) { const x = xsA(L, y), r = Math.max(x.rx, x.rz) + off + flare * smooth(yEnd + .04 * H, yEnd, y); Tb.push({ y, cx: ax, cz: az, rx: r, rz: r, w: wagi(ch, y, -1), tx: -Math.sign(ax) * .5 * smooth(ys - .07 * H, ys, y) }); }
     return R.concat(gladz(Tb));
   }
-  function nogawka(L, off) {
-    const [lx, , lz] = P[`thigh.${L}`], yEnd = LL - thL - shL + .018 * H, R = [];
+  function nogawka(L, off, koniec) {
+    const [lx, , lz] = P[`thigh.${L}`], yEnd = koniec ?? LL - thL - shL + .018 * H, R = [];
     const ch = [{ b: 'hips' }, { b: `thigh.${L}`, y: LL, bw: .035 * H }, { b: `shin.${L}`, y: LL - thL, bw: .025 * H }];
     for (let y = LL + .045 * H; y >= yEnd - 1e-6; y -= st) { const x = xsL(L, y), r = Math.max(x.rx, x.rz) + off + .008 * H * smooth(LL - thL, yEnd, y); R.push({ y, cx: lx, cz: lz, rx: r, rz: r, w: wagi(ch, y, -1) }); }
     return gladz(R);
@@ -179,13 +179,17 @@ function generuj(s) {
   const U = s.ubrania, o1 = .005 * H, o2 = .013 * H, rury = [], sztywne = [], ukryj = new Set(), ukryjZ = new Set();
   const both = f => ['L', 'R'].forEach(f);
   if (U.spodnie.on) {
-    const c = U.spodnie.kolor; rury.push({ rings: miednica(o1 * .8), kolor: c, czesc: 'torso' });
-    both(L => { rury.push({ rings: nogawka(L, o1), kolor: c, czesc: 'leg' + L }); ['thigh', 'shin'].forEach(x => { ukryj.add(`${x}.${L}`); ukryjZ.add(`${x}.${L}`); }); });
+    // typ: 'dlugie' (domyślnie), 'krotkie' (spodenki nad kolano), 'majtki' (sama bielizna); mapa = tekstura materiału
+    const c = U.spodnie.kolor, mapa = U.spodnie.mapa, typ = U.spodnie.typ || 'dlugie';
+    rury.push({ rings: miednica(o1 * .8), kolor: c, mapa, czesc: 'torso' });
+    const koniec = typ === 'krotkie' ? LL - thL * .7 : typ === 'majtki' ? LL - .035 * H : undefined;
+    const ukr = typ === 'dlugie' ? ['thigh', 'shin'] : typ === 'krotkie' ? ['thigh'] : [];
+    both(L => { rury.push({ rings: nogawka(L, typ === 'majtki' ? o1 * .5 : o1, koniec), kolor: c, mapa, czesc: 'leg' + L }); ukr.forEach(x => { ukryj.add(`${x}.${L}`); ukryjZ.add(`${x}.${L}`); }); if (typ !== 'dlugie') ukryjZ.add(`thigh.${L}`); });
     ukryj.add('hips');
   }
   if (U.koszulka.on) {
-    const c = U.koszulka.kolor; rury.push({ rings: tulow(LL + .55 * pL, o1, .004 * H), kolor: c, czesc: 'torso' });
-    both(L => { rury.push({ rings: rekaw(L, P[`upper_arm.${L}`][1] - .5 * uaL, o1 + .002 * H, .005 * H), kolor: c, czesc: 'arm' + L }); ukryjZ.add(`upper_arm.${L}`); });
+    const c = U.koszulka.kolor, mapa = U.koszulka.mapa; rury.push({ rings: tulow(LL + .55 * pL, o1, .004 * H), kolor: c, mapa, czesc: 'torso' });
+    both(L => { rury.push({ rings: rekaw(L, P[`upper_arm.${L}`][1] - .5 * uaL, o1 + .002 * H, .005 * H), kolor: c, mapa, czesc: 'arm' + L }); ukryjZ.add(`upper_arm.${L}`); });
     ['chest', 'spine'].forEach(x => { ukryj.add(x); ukryjZ.add(x); });
   }
   if (U.kurtka.on) {
@@ -310,7 +314,17 @@ const MATERIAL = tekstura(x => {
   for (let i = 0; i < 2500; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * .06})`; x.fillRect(Math.random() * 256, Math.random() * 256, 2, 1); }
 });
 const matCache = new Map();
-const tkanina = k => { if (!matCache.has(k)) matCache.set(k, new THREE.MeshStandardMaterial({ map: MATERIAL, color: k, roughness: .92, side: THREE.DoubleSide })); return matCache.get(k); };
+const texCache = new Map();
+// mapa: adres obrazka z wzorem materiału (np. 'data/tex/....png'); bez mapy zwykła tkanina w kolorze
+const tkanina = (k, mapa) => {
+  const key = k + '|' + (mapa || '');
+  if (!matCache.has(key)) {
+    let map = MATERIAL;
+    if (mapa) { if (!texCache.has(mapa)) { const t = new THREE.TextureLoader().load(mapa); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(.6, .6); texCache.set(mapa, t); } map = texCache.get(mapa); }
+    matCache.set(key, new THREE.MeshStandardMaterial({ map, color: mapa ? 0xffffff : k, roughness: .92, side: THREE.DoubleSide }));
+  }
+  return matCache.get(key);
+};
 const M_BIALKO = new THREE.MeshStandardMaterial({ color: 0xf3efe8, roughness: .25 }), M_ZRENICA = new THREE.MeshStandardMaterial({ color: 0x080808, roughness: .2 });
 const SPH = new THREE.SphereGeometry(1, 20, 14); SPH.userData.wspolna = true;
 
@@ -406,6 +420,7 @@ function glowaMesh(def, s, mSk, opc = {}) {
     g.position.set(...p); g.rotation.set(-.15, -sd * (.15 + .6 * s.twarz.odst), 0); grp.add(g);
   });
   if (d.daszek) { const b = new THREE.Mesh(SPH, tkanina(s.ubrania.czapka.kolor)); b.scale.set(.034 * H, .004 * H, .035 * H); b.position.set(d.daszek[0], d.daszek[1] - .002 * H, d.daszek[2] + .018 * H); b.rotation.x = .15; b.castShadow = true; grp.add(b); }
+  grp.userData.oczy = d.oczy;       // pozycje oczu (układ kości głowy): do okularów i nakryć głowy
   return grp;
 }
 function ruraGeo(r, bi) {
@@ -443,7 +458,7 @@ function zbuduj(def, s, opc = {}) {
   for (const j of def.zawiasy) if (!def.ukryjZ.has(j.kosc)) { if (j.os === 'y') kosci[j.kosc].add(zawias(j, def.H, mSk, mK)); else zawiasUcho(j, def.H, mSk, mK, kosci[j.kosc]); }
   for (const q of def.sztywne) kosci[q.kosc].add(bryla(q, tkanina(q.kolor)));
   for (const L of ['L', 'R']) kosci[`hand.${L}`].add(dlon(def.H, def.k, L === 'L' ? 1 : -1, mSk));
-  kosci.head.add(glowaMesh(def, s, mSk, opc));
+  const glowaG = glowaMesh(def, s, mSk, opc); kosci.head.add(glowaG);
   for (const z of def.znaki) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(z.rozmiar * .8, z.rozmiar), new THREE.MeshStandardMaterial({ map: TAT, transparent: true, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2 }));
     m.position.set(...z.pos); kosci[z.kosc].add(m);
@@ -454,10 +469,10 @@ function zbuduj(def, s, opc = {}) {
   for (const r of def.rury) {
     const { g, M, phi } = ruraGeo(r, bi);
     if (r.fizyka) { const pl = zrobPlachte(r, g, M, phi, def); pl.mesh.userData.czesc = r.czesc; plachty.push(pl); continue; }
-    const m = new THREE.SkinnedMesh(g, r.skora ? mSk : tkanina(r.kolor)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; root.add(m); m.bind(skel);
+    const m = new THREE.SkinnedMesh(g, r.skora ? mSk : tkanina(r.kolor, r.mapa)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; root.add(m); m.bind(skel);
     m.userData.czesc = r.czesc; (ubrania[r.czesc] = ubrania[r.czesc] || []).push(m);
   }
-  return { root, kosci, bones, bi, inv, plachty, ubrania, skel, def };
+  return { root, kosci, bones, bi, inv, plachty, ubrania, skel, def, glowa: glowaG };
 }
 
 // ---- kurtka w jednym kawałku: wierzchołki idą za ciałem (skinning na CPU), a wolne przody liczy fizyka
@@ -477,7 +492,7 @@ function zrobPlachte(r, g, M, phi, def) {
     if (j < M - 1) add(v, v + 2); if (i < nR - 2) add(v, v + 2 * (M + 1));
   }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); geo.setAttribute('uv', g.attributes.uv); geo.setIndex(g.index);
-  const mesh = new THREE.Mesh(geo, tkanina(r.kolor)); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+  const mesh = new THREE.Mesh(geo, tkanina(r.kolor, r.mapa)); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
   return { mesh, rest, si: g.attributes.skinIndex.array, sw: g.attributes.skinWeight.array, rings: r.rings, M, n, nR, wolny, pamiec, cons,
     p: geo.attributes.position.array, q: new Float32Array(n * 3), T: new Float32Array(n * 3), C: new Float32Array(nR * 3), o: .013 * def.H };
 }
