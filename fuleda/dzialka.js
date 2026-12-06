@@ -1,15 +1,16 @@
-// Działka przed domem, schodząca nad brzeg jeziora (według zdjęć z 6.12.2026, folder zdjecia_mapy).
-// Na górze płaski placyk przy drodze (stół z ławkami pod świerkiem, parasol), kamienny murek, stromy trawiasty skos,
-// betonowe schody z drewnianą poręczą po stronie tarasu (+x), na dole płaski trawnik: biały stolik i krzesła,
-// złożony fioletowy parasol w wiadrze, palety, stare czerwone łódki, opony, gałęzie, kosiarka, przy brzegu jesion,
-// głazy i zielona łódka na wodzie.
+// Działka w pasie za samochodami, schodząca nad brzeg jeziora (według zdjęć z 6.12.2026, folder zdjecia_mapy).
+// Za autami placyk do przejścia, kamienny murek na uskoku, małe kamienne schodki na lewo od drzewa (patrząc na jezioro),
+// stromy trawiasty skos, na dole płaski trawnik: stół piknikowy z parasolem, biały stolik i krzesła,
+// złożony fioletowy parasol w wiadrze, palety, stare czerwone łódki, opony, gałęzie, kosiarka, przy brzegu
+// głazy i zielona łódka na wodzie. Krzewy za białym autem przesunięte w lewo (+x).
 // Współrzędne jak w Blenderze: x wzdłuż domu, y od drogi w głąb (jezioro ma y < -16), h = wysokość. three: z = -y.
 import * as THREE from 'three';
 
 // obszar działki: rdzeń X0..X1 (tu teren ma nowy profil), z boków pasy przejścia do starego terenu
-const X0 = 1.2, X1 = 10.0, BL0 = 1.0, BL1 = 0.5, YTOP = -3.3, YBOT = -16.3;
-const ST = [9.02, 9.95], ST_Y0 = -5.3, ST_Y1 = -11.0, ST_H1 = -2.15, ST_N = 14;   // schody
-const WALL_Y = -5.6, WALL_LO = -0.75;                                                // murek z kamienia polnego
+// (Janek 6.12.2026: działka to pas za samochodami, x 15,6–23,6; kamienne schodki na lewo od drzewa, patrząc od drogi na jezioro, czyli w stronę +x)
+const X0 = 15.6, X1 = 23.6, BL0 = 0.5, BL1 = 1.0, YTOP = -3.3, YBOT = -16.3;
+const ST = [19.55, 20.35], ST_Y0 = -4.45, ST_Y1 = -10.6, ST_H1 = -2.1, ST_N = 12;   // schodki
+const WALL_Y = -4.6, WALL_LO = -0.75;                                                 // murek z kamienia polnego (na istniejącym uskoku terenu)
 
 // profil wzdłuż y (rdzeń działki, poza schodami)
 function profile(y) {
@@ -39,7 +40,7 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
     for (let t = 0; t < I.length; t += 3) {
       const v = [0, 1, 2].map(k => [Pa[I[t + k] * 3], -Pa[I[t + k] * 3 + 2], Pa[I[t + k] * 3 + 1]]);
       const xs = v.map(q => q[0]), ys = v.map(q => q[1]);
-      if (Math.max(...xs) < X0 - BL0 - 0.5 || Math.min(...xs) > X1 + BL1 + 0.5 || Math.max(...ys) < YBOT - 1 || Math.min(...ys) > YTOP + 1) continue;
+      if (Math.max(...xs) < X0 - BL0 - 0.5 || Math.min(...xs) > X1 + BL1 + 5 || Math.max(...ys) < YBOT - 1 || Math.min(...ys) > YTOP + 1) continue;
       tris.push(v);
     }
   }
@@ -53,11 +54,34 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
     }
     return best;
   };
+  // ---- więcej miejsca na przejście: krzewy za białym autem przesunięte w lewo (+x),
+  // całe kępy (trójkąty wybierane po środku ciężkości), razem z zablokowanymi komórkami siatki
+  const cellIdx0 = (x, y) => { const i = Math.floor((x - W.x0) / W.cell), j = Math.floor((y - W.y0) / W.cell); return i < 0 || j < 0 || i >= W.w || j >= W.h ? -1 : j * W.w + i; };
+  const shiftBushes = (re, [x0, x1, y0, y1], dx) => {
+    for (const m of envMeshes) {
+      if (!re.test(m.name)) continue;
+      const g = m.geometry, Pa = g.attributes.position.array, I = g.index.array, vs = new Set();
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, x = (Pa[a] + Pa[b] + Pa[c]) / 3, y = -(Pa[a + 2] + Pa[b + 2] + Pa[c + 2]) / 3;
+        if (x > x0 && x < x1 && y > y0 && y < y1) { vs.add(I[t]); vs.add(I[t + 1]); vs.add(I[t + 2]); }
+      }
+      for (const v of vs) Pa[v * 3] += dx;
+      if (vs.size) { g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); g.computeBoundingBox(); }
+    }
+    const was = [];
+    for (let x = x0 + W.cell / 2; x < x1; x += W.cell) for (let y = y0 + W.cell / 2; y < y1; y += W.cell) {
+      const i = cellIdx0(x, y); if (i >= 0 && grid[i] === -32768) { was.push([x, y]); const h = oldH(x, y); grid[i] = Math.round((h ?? 0) * 1000); }
+    }
+    for (const [x, y] of was) { const i = cellIdx0(x + dx, y); if (i >= 0) grid[i] = -32768; }
+  };
+  shiftBushes(/^M_hedge$/, [18.4, 21.0, -5.8, -2.5], 2.4);          // krzewy za białym autem, przy górze schodków
+
   // ---- nowy teren: waga przejścia w x i na dole, schody z bocznym przejściem 0,3 m
   const wX = x => x <= X0 - BL0 || x >= X1 + BL1 ? 0 : x < X0 ? (x - X0 + BL0) / BL0 : x > X1 ? (X1 + BL1 - x) / BL1 : 1;
   const target = (x, y, old) => {
     let t = profile(y);
-    if (x > ST[0] - 0.3) { const s = stairs(y), f = Math.min(1, (x - ST[0] + 0.3) / 0.3); t = t + (s - t) * f; }
+    const sx = Math.max(ST[0] - x, x - ST[1], 0);
+    if (sx < 0.3) { const s = stairs(y), f = 1 - sx / 0.3; t = t + (s - t) * f; }
     if (y < -15.6) { const f = Math.min(1, (-15.6 - y) / 0.7); t = t + (old - t) * f; }
     return t;
   };
@@ -114,55 +138,55 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
   };
   const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; };
 
-  // ---- murek z kamienia polnego na skraju placyku
+  // ---- murek z kamienia polnego na skraju placyku za samochodami (dwa odcinki, między nimi schodki)
   {
     const stone = tex(256, 64, (c, w, h) => { c.fillStyle = '#6d6a62'; c.fillRect(0, 0, w, h);
       for (let i = 0; i < 70; i++) { const v = 110 + Math.random() * 70 | 0; c.fillStyle = `rgb(${v},${v - 6 - Math.random() * 14 | 0},${v - 18})`; c.beginPath(); c.ellipse(Math.random() * w, Math.random() * h, 8 + Math.random() * 12, 6 + Math.random() * 7, Math.random() * 3, 0, 6.3); c.fill(); } });
-    stone.repeat.set(4, 1);
-    const wall = box(X0 - 0.6, ST[0] - 0.05, WALL_LO - 0.15, 0.1, WALL_Y - 0.12, WALL_Y + 0.1, new THREE.MeshStandardMaterial({ map: stone, roughness: 0.95 }));
-    wall.name = 'murek';
-    block(X0 - 0.6, ST[0] - 0.05, WALL_Y - 0.3, WALL_Y + 0.12);
-    // betonowy krawężnik na dole skosu, przed którym stoi biały stolik
-    box(X0, X1 - 1.0, -2.2, hAt(5, -11.35) + 0.06, -11.42, -11.3, M(0xa8a59d, { roughness: 0.9 }), false);
+    stone.repeat.set(2, 1);
+    const SM = new THREE.MeshStandardMaterial({ map: stone, roughness: 0.95 });
+    for (const [a, b] of [[X0 - 0.5, ST[0] - 0.02], [ST[1] + 0.02, X1 + 0.6]]) {
+      const wall = box(a, b, WALL_LO - 0.15, 0.1, WALL_Y - 0.12, WALL_Y + 0.1, SM); wall.name = 'murek';
+      block(a, b, WALL_Y - 0.3, WALL_Y + 0.12);
+    }
+    // betonowy krawężnik na dole skosu, przed którym stoi biały stolik (przerwa na dole schodków)
+    const KH = hAt((X0 + X1) / 2, -11.35) + 0.06, KM = M(0xa8a59d, { roughness: 0.9 });
+    box(X0, ST[0] - 0.1, -2.2, KH, -11.42, -11.3, KM, false); box(ST[1] + 0.1, X1 - 0.6, -2.2, KH, -11.42, -11.3, KM, false);
   }
-  // ---- betonowe schody: stopnie z płyt, boczne obrzeża, poręcz z drewna na metalowych słupkach (po stronie +x)
+  // ---- małe schodki z kamiennych płyt (nieregularne, szarobrązowe), bez poręczy
   {
-    const CON = M(0x9e9a92, { roughness: 0.95 }), run = (ST_Y0 - ST_Y1) / ST_N;
+    const run = (ST_Y0 - ST_Y1) / ST_N, cols = [0x8c877c, 0x7e786d, 0x948d80, 0x857f72];
     for (let k = 0; k < ST_N; k++) {
-      const yA = ST_Y0 - k * run, yB = yA - run, h = ST_H1 * (k + 1) / ST_N;
-      box(ST[0], ST[1], h - 0.18, h + 0.005, yB, yA + 0.03, CON, false);
+      const yA = ST_Y0 - k * run, yB = yA - run, h = ST_H1 * (k + 1) / ST_N, j = (Math.random() - 0.5) * 0.08;
+      const s = box(ST[0] - 0.04 + j, ST[1] + 0.04 + j, h - 0.2, h + 0.02, yB, yA + 0.06, M(cols[k % 4], { roughness: 1 }), false);
+      s.rotation.y = (Math.random() - 0.5) * 0.08;
     }
-    box(ST[0], ST[1], ST_H1 - 0.15, ST_H1 + 0.005, ST_Y1 - 0.5, ST_Y1, CON, false);       // płyta pod schodami
-    const METAL = M(0x8d9195, { metalness: 0.6, roughness: 0.45 }), RAILW = M(0x9a6233, { roughness: 0.6 });
-    const RX = ST[1] + 0.08, pts = [];
-    for (let y = ST_Y0 + 0.2; y >= ST_Y1 - 0.2; y -= 1.15) {
-      const h = stairs(Math.max(ST_Y1 + 0.01, Math.min(ST_Y0 + 0.01, y)));
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.0, 8), METAL); p.position.copy(P(RX, h + 0.5, y)); p.castShadow = true; grp.add(p);
-      pts.push(P(RX, h + 0.98, y));
+    box(ST[0] - 0.05, ST[1] + 0.05, ST_H1 - 0.15, ST_H1 + 0.02, ST_Y1 - 0.45, ST_Y1, M(0x857f72, { roughness: 1 }), false);   // płyta na dole
+    // kamienie po bokach schodków
+    const RK = M(0x6f6b63, { roughness: 1 });
+    for (let y = ST_Y0 - 0.3; y > ST_Y1; y -= 0.55) for (const x of [ST[0] - 0.16, ST[1] + 0.16]) {
+      const r = 0.12 + Math.random() * 0.06, st = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), RK);
+      st.position.copy(P(x, stairs(y) + r * 0.2, y)); st.scale.y = 0.55; st.rotation.y = y; st.castShadow = true; grp.add(st);
     }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.035, 8), RAILW); rail.castShadow = true; grp.add(rail);
-    block(RX - 0.05, RX + 0.12, ST_Y1 - 0.3, ST_Y0 + 0.3);
   }
 
-  // ---- meble i rzeczy na działce
+  // ---- meble i rzeczy na dolnym trawniku działki
   const BLACKL = M(0x1a1410), DARK = M(0x3d2c22, { roughness: 0.75 }), WHITEP = M(0xf2f2ee, { roughness: 0.45, side: THREE.DoubleSide });
-  // stół piknikowy z ławkami na górze (ciemne drewno), obok parasol w zielonym kolorze
+  // stół piknikowy z ławkami (ciemne drewno), obok parasol w zielonym kolorze
   {
-    const cx = 7.0, cy = -4.45, h = 0;
+    const cx = 19.4, cy = -13.1, h = hAt(cx, cy);
     box(cx - 0.9, cx + 0.9, h + 0.72, h + 0.77, cy - 0.38, cy + 0.38, DARK);
     for (const s of [-1, 1]) {
       box(cx - 0.9, cx + 0.9, h + 0.43, h + 0.47, cy + s * 0.62 - 0.14, cy + s * 0.62 + 0.14, DARK);
-      for (const dx of [-0.7, 0.7]) box(cx + dx - 0.04, cx + dx + 0.04, h, h + 0.72, cy + s * 0.32 - 0.04, cy + s * 0.32 + 0.04, DARK, false);
-      for (const dx of [-0.7, 0.7]) box(cx + dx - 0.04, cx + dx + 0.04, h, h + 0.43, cy + s * 0.62 - 0.04, cy + s * 0.62 + 0.04, DARK, false);
+      for (const dx of [-0.7, 0.7]) box(cx + dx - 0.04, cx + dx + 0.04, h - 0.1, h + 0.72, cy + s * 0.32 - 0.04, cy + s * 0.32 + 0.04, DARK, false);
+      for (const dx of [-0.7, 0.7]) box(cx + dx - 0.04, cx + dx + 0.04, h - 0.1, h + 0.43, cy + s * 0.62 - 0.04, cy + s * 0.62 + 0.04, DARK, false);
       box(cx - 0.9, cx + 0.9, h + 0.62, h + 0.7, cy + s * 0.75 - 0.02, cy + s * 0.75 + 0.02, DARK, false);   // oparcie ławki
     }
     block(cx - 0.95, cx + 0.95, cy - 0.8, cy + 0.8);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.3, 8), M(0xdddddd)); pole.position.copy(P(cx + 1.25, 1.15, cy - 0.1)); grp.add(pole);
-    const can = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.4, 8, 1, true), M(0x2f6b45, { roughness: 0.9, side: THREE.DoubleSide })); can.position.copy(P(cx + 1.25, 2.15, cy - 0.1)); can.castShadow = true; grp.add(can);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.3, 8), M(0xdddddd)); pole.position.copy(P(cx + 1.25, h + 1.15, cy - 0.1)); grp.add(pole);
+    const can = new THREE.Mesh(new THREE.ConeGeometry(1.2, 0.4, 8, 1, true), M(0x2f6b45, { roughness: 0.9, side: THREE.DoubleSide })); can.position.copy(P(cx + 1.25, h + 2.15, cy - 0.1)); can.castShadow = true; grp.add(can);
     block(cx + 1.1, cx + 1.4, cy - 0.25, cy + 0.05);
   }
-  // biały stolik z tworzywa z czterema krzesłami na dolnym trawniku, przy krawężniku
+  // biały stolik z tworzywa z czterema krzesłami, przy krawężniku
   const chair = (x, y, a) => {
     const h = hAt(x, y), g = new THREE.Group(); g.position.copy(P(x, h, y)); g.rotation.y = a; grp.add(g);
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 0.44), WHITEP); seat.position.y = 0.4; g.add(seat);
@@ -172,7 +196,7 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
     block(x - 0.25, x + 0.25, y - 0.25, y + 0.25);
   };
   {
-    const cx = 6.3, cy = -12.0, h = hAt(cx, cy);
+    const cx = 16.9, cy = -12.1, h = hAt(cx, cy);
     box(cx - 0.4, cx + 0.4, h + 0.7, h + 0.73, cy - 0.4, cy + 0.4, WHITEP);
     for (const [dx, dy] of [[-0.33, -0.33], [0.33, -0.33], [-0.33, 0.33], [0.33, 0.33]]) box(cx + dx - 0.02, cx + dx + 0.02, h - 0.1, h + 0.7, cy + dy - 0.02, cy + dy + 0.02, WHITEP, false);
     block(cx - 0.42, cx + 0.42, cy - 0.42, cy + 0.42);
@@ -182,16 +206,16 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.6, 6), M(0xcccccc)); pole.position.copy(P(cx, h + 1.5, cy)); grp.add(pole);
     const furl = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.95, 8), M(0x6d4fa8, { roughness: 0.9 })); furl.rotation.x = Math.PI; furl.position.copy(P(cx, h + 1.85, cy)); grp.add(furl);
   }
-  // palety oparte o krzaki, stare czerwone łódki do góry dnem, opony, kupa gałęzi, kosiarka przy schodach
+  // palety oparte o żywopłot, stare czerwone łódki do góry dnem, opony, kupa gałęzi, kosiarka przy schodkach
   {
     const PAL = M(0xb79a72, { roughness: 0.95 });
-    for (const [x, y, a] of [[3.4, -11.9, 0.15], [3.6, -12.25, 0.05]]) {
+    for (const [x, y, a] of [[15.95, -13.5, 1.65], [16.25, -13.85, 1.55]]) {
       const g = new THREE.Group(); g.position.copy(P(x, hAt(x, y), y)); g.rotation.set(0, a, 0); grp.add(g);
       for (let k = 0; k < 5; k++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.02), PAL); s.position.set(0, 0.1 + k * 0.24, 0); g.add(s); }
       for (const dx of [-0.36, 0, 0.36]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.2, 0.08), PAL); s.position.set(dx, 0.6, -0.05); g.add(s); }
-      g.rotation.z = 0; g.children.forEach(o => { o.castShadow = true; });
+      g.children.forEach(o => { o.castShadow = true; });
     }
-    block(3.0, 4.0, -12.45, -11.7);
+    block(15.6, 16.6, -14.3, -13.1);
     // łódka: kadłub z połowy spłaszczonej elipsoidy, do góry dnem
     const boat = (x, y, a, len, col, up = false, wid = 0.55, hgt = 0.35) => {
       const h = hAt(x, y), g = new THREE.Group(); g.position.copy(P(x, h, y)); g.rotation.y = a; grp.add(g);
@@ -202,40 +226,28 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
       const c = Math.cos(a), s = Math.sin(a);
       for (let t = -len / 2 + 0.2; t <= len / 2 - 0.2; t += 0.25) { const px = x + c * t, py = y + s * t; block(px - 0.35, px + 0.35, py - 0.35, py + 0.35); }
     };
-    boat(1.9, -13.4, 1.25, 3.0, 0xc8322e, false, 0.5, 0.28);                  // czerwona łódka w trawie przy krzakach
-    boat(9.0, -13.9, 1.45, 2.6, 0xb22a28, false, 0.45, 0.26);                  // druga czerwona, po prawej od dołu schodów
-    boat(5.2, -17.0, 0.25, 3.2, 0x2f7a3f, true);            // zielona łódka na wodzie przy brzegu
-    for (const [x, y] of [[9.6, -14.9], [9.9, -15.2]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.1, 8, 16), M(0x1a1a1a, { roughness: 0.9 })); t.rotation.x = Math.PI / 2; t.position.copy(P(x, hAt(x, y) + 0.1, y)); grp.add(t); }
-    block(9.3, 10.2, -15.5, -14.6);
+    boat(16.5, -14.9, 0.25, 3.0, 0xc8322e, false, 0.5, 0.28);                 // czerwona łódka w trawie przy żywopłocie
+    boat(20.9, -14.3, 1.45, 2.6, 0xb22a28, false, 0.45, 0.26);                // druga czerwona, po lewej od dołu schodków
+    boat(19.3, -17.2, 0.25, 3.2, 0x2f7a3f, true);                             // zielona łódka na wodzie przy brzegu
+    for (const [x, y] of [[22.4, -14.5], [22.7, -14.8]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.1, 8, 16), M(0x1a1a1a, { roughness: 0.9 })); t.rotation.x = Math.PI / 2; t.position.copy(P(x, hAt(x, y) + 0.1, y)); grp.add(t); }
+    block(22.1, 23.0, -15.1, -14.2);
     const BR = M(0x8a7d6a, { roughness: 1 });
-    for (let k = 0; k < 14; k++) { const x = 2.2 + Math.random() * 1.4, y = -15.0 + Math.random() * 0.8, b = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.035, 1.2 + Math.random() * 0.8, 5), BR); b.position.copy(P(x, hAt(x, y) + 0.15, y)); b.rotation.set(Math.random() * 0.6, Math.random() * 3, Math.PI / 2 - 0.15 + Math.random() * 0.3); grp.add(b); }
-    block(2.0, 3.8, -15.2, -14.1);
-    // kosiarka (niebiesko-czarna) przy dole schodów
-    { const x = 8.5, y = -11.75, h = hAt(x, y), g = new THREE.Group(); g.position.copy(P(x, h, y)); g.rotation.y = 0.3; grp.add(g);
+    for (let k = 0; k < 14; k++) { const x = 18.4 + Math.random() * 1.3, y = -15.5 + Math.random() * 0.7, b = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.035, 1.2 + Math.random() * 0.8, 5), BR); b.position.copy(P(x, hAt(x, y) + 0.15, y)); b.rotation.set(Math.random() * 0.6, Math.random() * 3, Math.PI / 2 - 0.15 + Math.random() * 0.3); grp.add(b); }
+    block(18.2, 19.9, -15.7, -14.7);
+    // kosiarka (niebiesko-czarna) obok dołu schodków
+    { const x = 18.9, y = -11.75, h = hAt(x, y), g = new THREE.Group(); g.position.copy(P(x, h, y)); g.rotation.y = 0.3; grp.add(g);
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.42), M(0x2b8fb3, { roughness: 0.5 })); body.position.y = 0.2; g.add(body);
       for (const [wx, wz] of [[0.2, 0.22], [0.2, -0.22], [-0.2, 0.22], [-0.2, -0.22]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.05, 10), M(0x111111)); w.rotation.x = Math.PI / 2; w.position.set(wx, 0.09, wz); g.add(w); }
       const hd = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.42), M(0x111111)); hd.position.set(-0.6, 0.85, 0); g.add(hd);
       for (const z of [-0.2, 0.2]) { const a = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.03, 0.03), M(0x111111)); a.position.set(-0.45, 0.55, z); a.rotation.z = -0.95; g.add(a); }
       block(x - 0.35, x + 0.35, y - 0.3, y + 0.3); }
-    // dwa białe kajaki leżące przy schodach w połowie skosu
-    boat(8.25, -9.0, 1.6, 2.6, 0xe9e6de, false, 0.32, 0.18); boat(8.6, -8.4, 1.55, 2.4, 0xdedbd2, false, 0.3, 0.17);
+    // dwa białe kajaki leżące obok schodków w połowie skosu
+    boat(21.3, -8.6, 1.6, 2.6, 0xe9e6de, false, 0.32, 0.18); boat(21.7, -8.0, 1.55, 2.4, 0xdedbd2, false, 0.3, 0.17);
   }
-  // ---- jesion nad samym brzegiem, krzewy wzdłuż boków działki, głazy przy wodzie
+  // ---- głazy przy wodzie (jesion niepotrzebny: przy brzegu za autami rosną już drzewa sceny)
   {
-    const BARK = M(0x5b4a3c, { roughness: 1 }), LEAF = [M(0x3f6a2c, { roughness: 1 }), M(0x4f7d33, { roughness: 1 }), M(0x355c26, { roughness: 1 })];
-    const tree = (x, y, H, R) => {
-      const h = hAt(x, y);
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, H * 0.55, 8), BARK); tr.position.copy(P(x, h + H * 0.27, y)); tr.castShadow = true; grp.add(tr); statics.push(tr);
-      for (let k = 0; k < 7; k++) { const a = k / 7 * 6.28, r = k ? R * 0.55 : 0; const b = new THREE.Mesh(new THREE.IcosahedronGeometry(R * (k ? 0.6 : 0.75), 1), LEAF[k % 3]); b.position.copy(P(x + Math.cos(a) * r, h + H * 0.72 + (k % 2) * 0.4, y + Math.sin(a) * r)); b.scale.y = 0.7; b.castShadow = true; grp.add(b); }
-      block(x - 0.3, x + 0.3, y - 0.3, y + 0.3);
-    };
-    tree(4.4, -15.6, 7.0, 2.4);
-    const bush = (x, y, r) => { const h = hAt(x, y); for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r * (0.7 + Math.random() * 0.35), 1), LEAF[(k + (x * 7 | 0)) % 3]); b.position.copy(P(x + (Math.random() - 0.5) * r, h + r * 0.6 + Math.random() * r * 0.4, y + (Math.random() - 0.5) * r)); b.scale.y = 0.8; b.castShadow = true; grp.add(b); }
-      block(x - r * 0.8, x + r * 0.8, y - r * 0.8, y + r * 0.8); };
-    for (let y = -6.4; y > -15.5; y -= 1.3) bush(X0 - 0.15, y, 0.85 + Math.random() * 0.3);        // od strony sąsiada (−x)
-    for (let y = -6.0; y > -12.8; y -= 1.4) bush(X1 + 0.45, y, 0.6 + Math.random() * 0.25);        // za poręczą schodów
-    const ROCK = M(0x7c7a74, { roughness: 1 });
-    for (const [x, y, r] of [[2.6, -16.1, 0.35], [3.2, -16.25, 0.25], [6.8, -16.15, 0.4], [7.6, -16.3, 0.3], [8.9, -16.0, 0.28]]) {
+        const ROCK = M(0x7c7a74, { roughness: 1 });
+    for (const [x, y, r] of [[16.8, -16.1, 0.35], [17.4, -16.25, 0.25], [20.2, -16.15, 0.4], [20.9, -16.3, 0.3], [23.0, -16.0, 0.28]]) {
       const s = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), ROCK); s.position.copy(P(x, hAt(x, y) + r * 0.3, y)); s.scale.y = 0.6; s.rotation.y = x; s.castShadow = true; grp.add(s); block(x - r, x + r, y - r, y + r);
     }
   }
