@@ -37,6 +37,7 @@ Dokument do rozpoczęcia nowej sesji. Dwie części projektu:
 | `fps.js` | Bronie i walka: 7 broni (strzelba, pistolet, M4, snajperka z lunetą, kij, maczeta, granat), odrzut jak w CS:GO, celowanie PPM, dziury po kulach, krew, odcinanie kończyn, postacie fikcyjne (Basia i przechodnie) z ruchem, trasą do mieszkania, głosami (krzyk, kwestie, ból, śmierć), potrącenia autem, HUD z licznikami. |
 | `car.js` | Golf: fizyka jazdy z poślizgiem i ręcznym, wnętrze w stylu Golfa II (zegary z działającymi wskazówkami), widok z kabiny i zza auta (Z), dźwięki silnika, klaksonu, opon i zderzeń, potrącenia. |
 | `okolica.js` | Okolica: drogi szutrowe, domy drewniane i otynkowane z płotami, komórki gospodarcze, dom-altana, dom szeregowy, ogródek z głazami, sad jabłonek, pusty trawnik, tył głównego budynku (drzwi, okna, altanki), drzewa i krzewy, przyroda (trawa, kwiatki, kamienie, pnie), ozdoby (donice, widły, konewki, butelki, puszki) i piłki z fizyką. |
+| `dzialka.js` | Działka przed domem schodząca nad jezioro: nowy teren (murek, skos, schody z poręczą), rzeczy ze zdjęć, słup z przewodami i jarzębina za tarasem. |
 | `mieszkanie.js` | Mieszkania: schody prosto za lewymi drzwiami, otwarte poddasze ze skosami, przybudówka (lukarna) z trzema oknami, meble i detale, łazienka, sypialnie, mieszkanie na parterze, taras, drzwi otwierane E, światła, wycinanie i poprawianie geometrii sceny (`fixSceneShell`), wpisy do siatki chodzenia. |
 | `data\` | Eksport z Blendera: `scene.json`, `geometry.bin`, `anim.bin`, `walk.bin`, `audio.mp3`, `tex\`. |
 | `README.md` | Opis techniczny i instrukcja wgrywania (dopisywany przy każdej zmianie). |
@@ -45,7 +46,7 @@ Dokument do rozpoczęcia nowej sesji. Dwie części projektu:
 Pliki Blendera i skrypty: `Desktop\retro_scena\` (`retro_scena.blend`, `retro_lib.py`, `animacja_dialog.py`, `export_web.py`, `renderuj.ps1`, `referencje\` ze zdjęciami, szkicami i nagraniem).
 
 ### Wgrywanie
-Do repozytorium `janeX96.github.io`, podfolder `fuleda`: `index.html`, `app.js`, `fps.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, `README.md` i folder `data` (ten tylko po nowym eksporcie z Blendera). Strona jest publiczna – zawiera prawdziwe nagranie i postacie wzorowane na konkretnych osobach.
+Do repozytorium `janeX96.github.io`, podfolder `fuleda`: `index.html`, `app.js`, `fps.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `dzialka.js`, `.nojekyll`, `README.md` i folder `data` (ten tylko po nowym eksporcie z Blendera). Strona jest publiczna – zawiera prawdziwe nagranie i postacie wzorowane na konkretnych osobach.
 
 ---
 
@@ -75,6 +76,8 @@ W aucie: W/S gaz i hamulec, A/D skręt, Spacja ręczny i drift, H klakson, Z wid
 13. Mieszkania (1.12.2026): usunięte białe pasy wnętrza wystające przy lukarnie; lewe drzwi ze sceny obracają się (na starcie uchylone), przedsionek ze sceny, drugie drzwi w jego lewej ścianie i od razu schody na poddasze (łazienka przesunięta w głąb); mieszkanie na parterze za prawymi drzwiami (przedpokój ze sceny, salon, kuchnia, sypialnia); wszystkie drzwi płynnie się otwierają, kolizja idzie za ich stanem. **Siatka chodzenia ma drugi poziom** (`grid2` w `app.js`): kto ma stopy wyżej niż 2,7 m, chodzi po poddaszu; `ground(x, z, stopy)`.
 
 14. Przebudowa mieszkania (5.12.2026): schody zaczynają się od razu za lewymi drzwiami i idą prosto (bez skrętu w lewo), poddasze otwarte na całą szerokość domu (bez ścianek klatki), balustrada wokół otworu, szersze przejście przy łazience, węższy komin; dobudówka z sufitem tuż pod jej dachem i trzema pionowymi oknami; usunięte przebicia dachu i ścian sceny do środka; okno parteru przy tarasie z parapetem nad podłogą, na piętrze od tarasu jedno wyjście (przeszklone drzwi przy kanapie, bliżej jeziora), a dalej w tył kwadratowe okno; detale (boazeria, listwy, obrazy, zegar, rośliny, dywany, lampy, kaloryfery); przechodnie chodzą nową trasą. Druga runda według szkicu Janka: schody przy pełnej lewej ścianie bez barierek, aneks i kredens po prawej od schodów, komin pośrodku, łazienka aż pod skos (wszystko po lewej, grzejnik drabinkowy po prawej), taras dłuższy o 1,8 m i szerszy o 0,5 m. Postacie (punkt 2 prośby Janka) – osobny wątek.
+
+15. Według nowych zdjęć (6.12.2026): mieszkanie na górze w kolorach i meblach ze zdjęć (brązowa złożona kanapa narożna, stół z marmurowym blatem, blat pod oknem lukarny, ściana od tarasu z plakatem i lampami, białe biurko, turkusowa łazienka, pościel i okno dachowe w sypialni), taras z deską kompozytową, nową balustradą, białymi fotelami i parasolem, białe drzwi PCV; za tarasem słup z przewodami i jarzębina; **nowa działka schodząca do jeziora** (`dzialka.js`): murek, skos, betonowe schody z poręczą, trawnik na dole i rzeczy ze zdjęć. Zdjęcia do budowy mapy przeniesione do folderu `zdjecia_mapy` w folderze projektu. Lukarna zwężona według zdjęcia z drogi (nie dochodzi do szczytu, okna razem ok. 2,3 m), telewizor i kanapa pod skosem obok niej; ostatnia komórka w ciągu (od strony tarasu) biała, z jasnobrązowymi i ciemnymi drzwiami.
 
 ---
 

@@ -151,8 +151,8 @@ export function buildTestowa({ scene }) {
   function update(dt, player, playerVel) {
     for (const p of props) {
       const o = p.m.position, v = p.v, K = p.K;
-      if (player) {        // kopnięcie
-        const dx = o.x - player.x, dz = o.z - player.z, d = Math.hypot(dx, dz);
+      if (player) {        // kopnięcie (przedmioty mają pozycje względem środka mapy, gracz w układzie świata)
+        const dx = o.x + C.x - player.x, dz = o.z + C.z - player.z, d = Math.hypot(dx, dz);
         if (d < K.r + .3 && o.y < player.y - 1.1) {
           const sp = Math.hypot(playerVel.x, playerVel.z), nx = dx / (d || 1), nz = dz / (d || 1), k = 1 / Math.sqrt(K.mass);
           v.x = nx * Math.max(1.5, sp * 1.5) * k * 2 + playerVel.x * .5; v.z = nz * Math.max(1.5, sp * 1.5) * k * 2 + playerVel.z * .5; v.y = Math.max(v.y, (1.2 + sp * .3) * k);
@@ -162,8 +162,8 @@ export function buildTestowa({ scene }) {
       if (!v.lengthSq() && !p.w.lengthSq() && o.y <= K.r + 1e-3) continue;
       v.y -= 9.8 * dt;
       const nx = o.x + v.x * dt, nz = o.z + v.z * dt;
-      if (ground(nx, o.z) === null && o.y < 2.5) v.x *= -.5; else o.x = nx;
-      if (ground(o.x, nz) === null && o.y < 2.5) v.z *= -.5; else o.z = nz;
+      if (ground(nx + C.x, o.z + C.z) === null && o.y < 2.5) v.x *= -.5; else o.x = nx;
+      if (ground(o.x + C.x, nz + C.z) === null && o.y < 2.5) v.z *= -.5; else o.z = nz;
       o.y += v.y * dt;
       if (o.y < K.r) {
         o.y = K.r; if (v.y < -1) v.y *= -K.bounce; else v.y = 0;
@@ -201,4 +201,33 @@ export function kartkaTestMode({ scene, at, normal }) {
   btn.rotation.x = Math.PI / 2; btn.position.set(0, -.18, .055); g.add(btn);
   g.updateMatrixWorld(true);
   return { group: g, btnPos: btn.getWorldPosition(new THREE.Vector3()) };
+}
+
+// Plakat WANTED z Basią (portret renderowany raz z modelu postacie.js); E na plakacie wycisza jej dźwięki
+export function plakatWanted({ scene, renderer, at, normal, POST }) {
+  const g = new THREE.Group(); g.position.copy(at); g.lookAt(at.clone().add(normal)); scene.add(g);
+  // portret
+  const rt = new THREE.WebGLRenderTarget(256, 256);
+  { const sc = new THREE.Scene(); sc.background = new THREE.Color(0xc9b48a);
+    sc.add(new THREE.HemisphereLight(0xfff2dd, 0x6a5a40, 1.6)); const l = new THREE.DirectionalLight(0xffffff, 2.2); l.position.set(.6, 1, 1.5); sc.add(l);
+    const model = POST.zbuduj(POST.generuj(POST.BASIA), POST.BASIA, { glowaNR: 64, glowaNC: 86 }); sc.add(model.root); model.root.updateMatrixWorld(true);
+    const h = model.kosci.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, .07, 0));
+    const cam = new THREE.PerspectiveCamera(24, 1, .05, 10); cam.position.copy(h).add(new THREE.Vector3(.08, .02, .75)); cam.lookAt(h.x, h.y - .03, h.z);
+    const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rt); renderer.render(sc, cam); renderer.setRenderTarget(prev);
+    POST.zwolnij(model.root);
+  }
+  const c = document.createElement('canvas'); c.width = 256; c.height = 340; const x = c.getContext('2d');
+  x.fillStyle = '#e8d8b0'; x.fillRect(0, 0, 256, 340); x.strokeStyle = '#5a4020'; x.lineWidth = 6; x.strokeRect(8, 8, 240, 324);
+  x.fillStyle = '#3a2410'; x.textAlign = 'center'; x.font = 'bold 54px Georgia,serif'; x.fillText('WANTED', 128, 62);
+  x.font = 'bold 30px Georgia,serif'; x.fillText('BASIA', 128, 300); x.font = '15px Georgia,serif'; x.fillText('za hałas · E = cisza', 128, 322);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(.32, .425), new THREE.MeshStandardMaterial({ map: t, roughness: .9, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: .25 }));
+  paper.rotation.z = -.025; g.add(paper);
+  const foto = new THREE.Mesh(new THREE.PlaneGeometry(.22, .22), new THREE.MeshStandardMaterial({ map: rt.texture, roughness: .9, emissive: 0xffffff, emissiveMap: rt.texture, emissiveIntensity: .3 }));
+  foto.position.set(0, .005, .002); foto.rotation.z = -.025; g.add(foto);
+  // przekreślenie, gdy Basia jest wyciszona
+  const krzyz = new THREE.Group(); krzyz.visible = false; g.add(krzyz);
+  for (const s of [1, -1]) { const k = new THREE.Mesh(new THREE.PlaneGeometry(.3, .02), new THREE.MeshBasicMaterial({ color: 0xc01010 })); k.rotation.z = s * .8; k.position.z = .004; krzyz.add(k); }
+  g.updateMatrixWorld(true);
+  return { group: g, pos: g.getWorldPosition(new THREE.Vector3()), setCicho: v => { krzyz.visible = v; } };
 }

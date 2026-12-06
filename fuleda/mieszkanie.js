@@ -8,7 +8,10 @@ import * as THREE from 'three';
 
 const F = 3.30, FG = 1.20, CG = F - 0.12;          // podłoga poddasza, podłoga parteru (wnęka, przedsionek), sufit parteru
 const X0 = 3.97, X1 = 11.53, Y0 = 6.57, Y1 = 16.33;
-const DORMER = [7.64, 11.53];                    // przybudówka (lukarna sceny ma bok na x 7,60): płaski, wyższy sufit
+const DORMER = [7.64, 10.30];                    // przybudówka (lukarna sceny ma bok na x 7,60): płaski, wyższy sufit
+// według zdjęcia z drogi (potwierdził Janek 6.12.2026) lukarna nie dochodzi do szczytu: kończy się na x 10,34 (z zewnątrz),
+// dalej do szczytu jest dach; okna lukarny mają razem ok. 2,3 m
+const DXR = 10.34, WIN_DX = -0.84;               // prawy bok lukarny w modelu sceny, przesunięcie okien sceny w lewo
 const DY = 6.88;                                 // jej ściana frontowa (od środka)
 const SX = [5.25, 6.45];                         // klatka schodowa = dawny przedsionek ze sceny (szer. 1,2 m), prosto za lewymi drzwiami
 const SW = SX[0];                                // ściana między klatką schodową a sypialnią parteru
@@ -26,7 +29,7 @@ const dormerCeil = y => Math.min(5.85, 5.64 + (y - DY) * 0.06);
 // wysokość sufitu (białe skosy poddasza) w danym miejscu
 export function ceilAt(x, y) {
   let c = roofLine(y);
-  if (x > DORMER[0] && x < DORMER[1] + 0.05 && y >= DY && y < 10.4) c = Math.max(c, dormerCeil(y));
+  if (x > DORMER[0] && x < DORMER[1] && y >= DY && y < 10.4) c = Math.max(c, dormerCeil(y));
   return c;
 }
 const inside = (x, y) => x > X0 - 0.05 && x < X1 + 0.05 && y > 6.45 && y < Y1 + 0.05;
@@ -70,6 +73,7 @@ const remap = (m, sel, maps) => {
   return n;
 };
 // Poprawki dachu i ścian sceny, które przebijały do mieszkania na poddaszu
+const m_isSide = x => x > 11.9;                   // wierzchołek boku lukarny sceny (był przy szczycie)
 function fixSceneShell(meshes) {
   const by = n => meshes.filter(m => m.name === n);
   const near = (a, b, e = 0.02) => Math.abs(a - b) < e;
@@ -80,7 +84,19 @@ function fixSceneShell(meshes) {
     vs => vs.every(([x, h, y]) => (near(x, 5.6) || near(x, 12)) && y > 5.85 && y < 11.56 && h > 3.3),
     [(x, h, y) => [Math.min(x, XS), h, y],
      (x, h, y) => { const d = y < 8 ? 8.78 - 6.0 : 0; return [Math.max(x, XS), h + d * K, y + d]; },
-     (x, h, y) => { const d = y > 8 ? 6.86 - 11.55 : 0; return [Math.max(x, XS), h + d * K, y + d]; }]);
+     (x, h, y) => { const d = y > 8 ? 6.86 - 11.55 : 0; return [Math.min(Math.max(x, XS), DXR), h + d * K, y + d]; },
+     // między lukarną a szczytem cała połać aż do tylnej krawędzi dachu lukarny (dalej jest część „za lukarną”)
+     (x, h, y) => { const yn = Math.min(y, 8.78); return [Math.max(x, DXR), h + (yn - y) * K, yn]; }]);
+  // 1b) lukarna węższa: dach, deski, listwy i bok lukarny sceny (dotąd na x 12, przy szczycie) przeniesione na x 10,34;
+  //     okna (białe ramy i szyby) przesunięte w lewo, żeby były pośrodku lukarny
+  const DM = (x, h, y) => [x > 11.85 ? x - 12 + DXR : Math.min(x, DXR), h, y];
+  for (const m of [...by('M_roofred'), ...by('M_door_brown'), ...by('M_boards_dark'), ...by('M_cream')]) remap(m,
+    vs => vs.some(([x]) => x > DXR + 0.01) && vs.every(([x, h, y]) => x > 7.4 && x < 12.2 && y > 6.5 && y < 8.8 && h > 3.8 && h < 6.0)
+      && (m.name !== 'M_roofred' || vs.every(([, h]) => h > 5.6)) && (m.name !== 'M_cream' || vs.every(([x]) => x > 11.9)),
+    [(x, h, y) => { const [nx, nh, ny] = DM(x, h, y); return [nx, nx > DXR - 0.1 && nx < DXR + 0.15 && (m_isSide(x)) ? Math.max(nh, roofLine(ny) + 0.02) : nh, ny]; }]);
+  for (const m of [...by('M_white'), ...by('M_glass_dimlit')]) remap(m,
+    vs => vs.every(([x, h, y]) => x > 8.55 && x < 11.05 && y > 6.55 && y < 6.92 && h > 4.3 && h < 5.55),
+    [(x, h, y) => [x + WIN_DX, h, y]]);
   // 2) poziome zamknięcie ścian z bali na 3,8 m (płyty od sąsiadów po szczyt) przecinało poddasze na wysokości kolan:
   //    zostaje tylko po stronie sąsiadów
   for (const m of by('M_logs')) remap(m,
@@ -133,6 +149,12 @@ function fixSceneShell(meshes) {
   for (const m of deck) remap(m,
     vs => vs.every(([x, h, y]) => x > TER.cx - TER.dx && x < TER.cx && y > 9.9 && y < 17.8 && h < 4.6) && small(vs, 0),
     [(x, h, y) => [x, h, y], (x, h, y) => [x + TER.dx, h, y]]);
+  // 7) według zdjęć (6.12.2026): balustrada tarasu to sosnowe słupki i trzy poziome deski (bez gęstych tralek),
+  //    nowa balustrada w buildMieszkanie; ościeżnice drzwi i okna od tarasu ze sceny (brązowe) zastępują białe ramy PCV
+  for (const m of by('M_door_brown')) n += remap(m,
+    vs => vs.every(([x, h, y]) => x > 11.62 && x < 14.8 && y > 9.6 && y < 18 && h > 3.235 && h < 4.36), []);
+  for (const m of by('M_door_brown')) n += remap(m,
+    vs => vs.every(([x, h, y]) => x > 11.47 && x < 11.66 && ((y > 10.8 && y < 11.9) || (y > 12.2 && y < 13.3)) && h > 3.2 && h < 5.45), []);
   return n;
 }
 
@@ -141,7 +163,7 @@ export function carveScene(meshes) {
   for (const m of meshes) sceneMat[m.name] ||= m.material;
   removed += fixSceneShell(meshes);
   const upper = (x, h, y) => {
-    const yMin = x > DORMER[0] - 0.09 ? DY + 0.12 : 6.65;            // ściana i okna lukarny zostają
+    const yMin = x > DORMER[0] - 0.09 && x < DORMER[1] + 0.09 ? DY + 0.12 : 6.65;            // ściana i okna lukarny zostają
     return x > 4.05 && x < 11.45 && y > yMin && y < 16.25 && h > F + 0.02 && h < ceilAt(x, y) - 0.03;
   };
   const ground = (x, h, y) => h > FG + 0.02 && h < F + 0.03 && (
@@ -202,7 +224,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   const WHITE = M(0xf1efe9, { roughness: 0.95, side: THREE.DoubleSide });
   const planks = tex(256, 256, (c, w, h) => {
     for (let y = 0; y < h; y += 32) for (let x = -((y / 32) % 2) * 64; x < w; x += 128) {
-      const v = 200 + Math.random() * 30 | 0; c.fillStyle = `rgb(${v},${v - 38},${v - 92})`; c.fillRect(x, y, 128, 32);
+      const v = 205 + Math.random() * 22 | 0; c.fillStyle = `rgb(${v},${v - 30},${v - 72})`; c.fillRect(x, y, 128, 32);   // jasne panele (dąb/jesion, jak na zdjęciach)
       c.strokeStyle = 'rgba(90,60,30,0.35)'; c.strokeRect(x + 0.5, y + 0.5, 127, 31);
       for (let k = 0; k < 6; k++) { c.strokeStyle = `rgba(120,80,40,${Math.random() * 0.12})`; c.beginPath(); c.moveTo(x, y + Math.random() * 32); c.lineTo(x + 128, y + Math.random() * 32); c.stroke(); }
     }
@@ -213,7 +235,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   const TILE = new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.4 });
   const BEAM = M(0x4a3222, { roughness: 0.8 }), LIGHTWOOD = M(0xd9b98a, { roughness: 0.6 }), CAB = M(0x8a5a34, { roughness: 0.6 });
   const PVC = M(0xf6f6f4, { roughness: 0.4 }), GLASS = new THREE.MeshStandardMaterial({ color: 0x1b2a44, emissive: 0x0b1530, emissiveIntensity: 0.6, roughness: 0.05, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-  const CURTAIN = M(0xd9c8a6, { roughness: 1, side: THREE.DoubleSide }), BLACK = M(0x141414, { roughness: 0.5 });
+  const CURTAIN = M(0xc9a65e, { roughness: 1, side: THREE.DoubleSide }), BLACK = M(0x141414, { roughness: 0.5 });
   const sofaTex = tex(64, 64, (c, w, h) => { c.fillStyle = '#8b4a2b'; c.fillRect(0, 0, w, h); for (let i = 0; i < 500; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '60,25,10' : '170,90,50'},0.25)`; c.fillRect(Math.random() * w, Math.random() * h, 1, 1); } }, 3, 3);
   const SOFA = new THREE.MeshStandardMaterial({ map: sofaTex, roughness: 1 });
   const seaTex = tex(64, 64, (c, w, h) => { c.fillStyle = '#2b6f72'; c.fillRect(0, 0, w, h); c.strokeStyle = '#a9d6cf'; c.lineWidth = 2; for (let i = 0; i < 6; i++) { c.beginPath(); c.arc(Math.random() * w, Math.random() * h, 5 + Math.random() * 8, 0, 6.3); c.stroke(); } }, 2, 2);
@@ -265,11 +287,13 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   wall('x', X0, 9.3, Y1, FG, [], WHITE, toCG);                                                         // od sąsiadów (tylko parter)
   wall('x', SX[0], Y0, Y1, F);                                                                         // lewa ściana poddasza, wzdłuż schodów
   wall('y', Y0, SX[0], DORMER[0], F, [], BOAZ);                                                        // frontowa ścianka kolankowa (boazeria)
-  wall('y', DY, DORMER[0], X1, F, [[8.72, 10.88, 4.46, 5.46]], WHITE, () => dormerCeil(DY));           // ściana przybudówki z oknem
+  wall('y', Y0, DORMER[1], X1, F, [], BOAZ);                                                           // i za lukarną, pod skosem przy szczycie
+  wall('y', DY, DORMER[0], DORMER[1], F, [[8.72 + WIN_DX, 10.88 + WIN_DX, 4.46, 5.46]], WHITE, () => dormerCeil(DY));   // ściana przybudówki z oknem
   wall('x', X1, Y0, Y1, F, [[10.9, 11.8, F - 0.1, F + 2.08], [12.3, 13.2, F + 1.1, F + 2.0]]);        // od tarasu: drzwi przeszklone (bliżej jeziora) i kwadratowe okno (jak w modelu sceny)
   wall('y', Y1, SX[0], X1, F, [], BOAZ);                                                                 // tylna ścianka kolankowa (boazeria)
   // przybudówka: boczna ścianka między skosem a sufitem przybudówki (od środka, kilka cm od boku lukarny sceny)
   wall('x', DORMER[0], DY, 10.4, y => ceilAt(DORMER[0] - 0.01, y), [], WHITE, y => ceilAt(DORMER[0] + 0.01, y));
+  wall('x', DORMER[1], DY, 10.4, y => ceilAt(DORMER[1] + 0.01, y), [], WHITE, y => ceilAt(DORMER[1] - 0.01, y));
   // tylna ściana pokoju: drzwi do łazienki (obok wyjścia ze schodów) i do sypialni, obie przesuwne; za nimi łazienka i sypialnia
   wall('y', BATH, SX[0], X1, F, [[6.55, 7.45, F - 0.1, F + 2.05], [9.0, 10.0, F - 0.1, F + 2.05]]);
   wall('x', BX, BATH, Y1, F);
@@ -291,7 +315,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   // ---- sufit poddasza: siatka wysokości (skosy, płaski środek, przybudówka); linie siatki dokładnie na krawędziach lukarny
   {
     const axis = (a, b, extra) => { const v = new Set(extra.map(e => +e.toFixed(4))); for (let i = 0; i <= 80; i++) v.add(+(a + (b - a) * i / 80).toFixed(4)); return [...v].filter(t => t >= a && t <= b).sort((p, q) => p - q); };
-    const xs = axis(SX[0], X1, [DORMER[0], DORMER[0] + 0.002]), ys = axis(Y0, Y1, [DY - 0.002, DY, 10.4 - 0.002, 10.4]);
+    const xs = axis(SX[0], X1, [DORMER[0], DORMER[0] + 0.002, DORMER[1] - 0.002, DORMER[1]]), ys = axis(Y0, Y1, [DY - 0.002, DY, 10.4 - 0.002, 10.4]);
     const nx = xs.length, pos = [], idx = [];
     for (const y of ys) for (const x of xs) pos.push(x, ceilAt(x, y), -y);
     for (let j = 0; j < ys.length - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.push(a, c, b, b, c, d); }
@@ -359,35 +383,54 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
 
   // ---- okno na drogę w przybudówce: białe PCV, potrójne, drewniany parapet-blat, nad nim boazeria, beżowe zasłony
   // trzy pionowe okna lukarny jak w modelu sceny: wąskie po bokach (x 8,72–9,20 i 10,40–10,88), kwadratowe pośrodku
-  { const y = DY + 0.02, h0 = 4.46, h1 = 5.46, xa = 8.72, xb = 10.88, top = dormerCeil(DY);
-    box(xa - 0.1, xb + 0.1, h0 - 0.04, h0, DY, DY + 0.42, CAB);                                        // parapet-blat
+  { const y = DY + 0.02, h0 = 4.46, h1 = 5.46, xa = 8.72 + WIN_DX, xb = 10.88 + WIN_DX, top = dormerCeil(DY), o = WIN_DX;
+    // według zdjęć (6.12.2026): szeroki blat z ciepłego drewna na całą szerokość okna, pod nim otwarte półki ze skrzynkami,
+    // na blacie dzbanek na czerwonej tacy, frytkownica, miseczka; nad oknem półka z dzbankami; bez zasłon
+    const SILL = M(0xa0622e, { roughness: 0.45 }), CA = [DORMER[0] + 0.04, DORMER[1] - 0.04];
+    box(CA[0], CA[1], h0 - 0.04, h0, DY, DY + 0.5, SILL);                                              // blat-parapet
+    box(CA[0], CA[1], F + 0.02, F + 0.05, DY + 0.05, DY + 0.46, SILL, false);                            // dolna półka
+    for (const x of [CA[0] + 0.03, (CA[0] + CA[1]) / 2, CA[1] - 0.03]) box(x - 0.02, x + 0.02, F, h0 - 0.04, DY + 0.05, DY + 0.48, SILL, false);
+    box(8.45 + o, 8.95 + o, F + 0.05, F + 0.33, DY + 0.1, DY + 0.42, M(0x3f8a4a), false);                       // zielona skrzynka
+    box(9.45 + o, 9.9 + o, F + 0.05, F + 0.36, DY + 0.1, DY + 0.42, M(0xb8282a), false);                         // czerwona skrzynka
+    box(9.1 + o, 9.55 + o, F + 0.5, F + 0.62, DY + 0.12, DY + 0.4, M(0xd8cfb8), false);                          // pudełko
     const gl = new THREE.Mesh(new THREE.PlaneGeometry(xb - xa, h1 - h0), GLASS); gl.position.copy(P((xa + xb) / 2, (h0 + h1) / 2, y + 0.01)); grp.add(gl);
-    for (const x of [xa, 9.25, 10.35, xb]) box(x - 0.05, x + 0.05, h0, h1, y, y + 0.07, PVC, false);
+    for (const x of [xa, 9.25 + o, 10.35 + o, xb]) box(x - 0.05, x + 0.05, h0, h1, y, y + 0.07, PVC, false);
     for (const h of [h0, h1]) box(xa, xb, h - 0.04, h + 0.04, y, y + 0.07, PVC, false);
-    for (const x of [8.96, 10.64]) box(x - 0.02, x + 0.02, h0 + 0.42, h0 + 0.5, y + 0.07, y + 0.09, M(0xb8bcc0, { metalness: 0.6 }), false);   // klamki
+    for (const x of [9.18 + o, 9.32 + o, 10.42 + o]) box(x - 0.015, x + 0.015, h0 + 0.38, h0 + 0.52, y + 0.07, y + 0.1, PVC, false);   // białe klamki
+    for (const x of [xa - 0.13, xb + 0.13]) box(x - 0.06, x + 0.06, h0, top - 0.02, y, y + 0.06, LIGHTWOOD, false);          // jasne listwy przy oknie
     const bz = new THREE.Mesh(new THREE.PlaneGeometry(DORMER[1] - DORMER[0], top - 0.02 - h1 - 0.04), BOAZ); bz.position.copy(P((DORMER[0] + DORMER[1]) / 2, (h1 + 0.04 + top - 0.02) / 2, y + 0.005)); grp.add(bz);
-    box(xa - 0.4, xb + 0.4, h1 + 0.06, h1 + 0.09, y + 0.1, y + 0.13, BLACK, false);                     // drążek na zasłony
-    for (const x of [xa - 0.25, xb + 0.25]) { const c = new THREE.Mesh(new THREE.PlaneGeometry(0.45, h1 + 0.06 - F - 0.05), CURTAIN); c.position.copy(P(x, (h1 + 0.06 + F + 0.05) / 2, y + 0.14)); grp.add(c); }
-    box(8.9, 10.7, F + 0.12, F + 0.68, DY + 0.02, DY + 0.1, M(0xe8e8e4, { roughness: 0.5 }), false);    // kaloryfer pod blatem
+    box(xa - 0.2, xb + 0.2, h1 + 0.1, h1 + 0.13, y, y + 0.2, SILL, false);                              // półka nad oknem
+    for (let x = xa - 0.1, k = 0; x < xb + 0.1; x += 0.17, k++) {                                       // dzbanki i kubeczki z brązowej ceramiki
+      const big = k % 4 === 0, r = big ? 0.06 : 0.025; cyl(x, y + 0.1, h1 + 0.13, h1 + 0.13 + (big ? 0.2 : 0.07), r, M(big ? 0x5a3420 : 0x6a4028, { roughness: 0.4 }));
+    }
+    box(8.9 + o, 10.0 + o, F + 0.12, F + 0.68, DY + 0.02, DY + 0.1, M(0xe8e8e4, { roughness: 0.5 }), false);    // kaloryfer pod blatem
+    // na blacie: czerwona taca z białym dzbankiem w czerwone owoce, miseczka, frytkownica
+    box(9.6 + o, 10.0 + o, h0, h0 + 0.015, DY + 0.12, DY + 0.38, M(0xc0202a, { roughness: 0.5 }), false);
+    { const pot = cyl(9.8 + o, DY + 0.25, h0 + 0.015, h0 + 0.24, 0.065, M(0xf6f4ee, { roughness: 0.3 })); pot.geometry = new THREE.CylinderGeometry(0.05, 0.07, 0.23, 14);
+      cyl(9.8 + o, DY + 0.25, h0 + 0.24, h0 + 0.27, 0.03, M(0xf6f4ee)); box(9.86 + o, 9.88 + o, h0 + 0.1, h0 + 0.14, DY + 0.24, DY + 0.26, M(0xb02020), false); }
+    cyl(10.08 + o, DY + 0.25, h0, h0 + 0.06, 0.06, M(0xe8dcc8));
+    { const af = box(8.42 + o, 8.72 + o, h0, h0 + 0.3, DY + 0.1, DY + 0.4, M(0xf0f0f0, { roughness: 0.35 }), false); af.geometry = new THREE.CylinderGeometry(0.13, 0.15, 0.3, 16); }
   }
   // ---- drzwi przeszklone i okno na taras (otwory jak w modelu sceny): szeroka drewniana rama, parapet, firanka
   { const x = X1 - 0.02, CREAM = sceneMat.M_cream ?? WHITE, FRAME = sceneMat.M_door_brown ?? CAB;
     const glass = (y0, y1, h0, h1, xx = x + 0.03) => { const g = new THREE.Mesh(new THREE.PlaneGeometry(y1 - y0, h1 - h0), GLASS); g.position.copy(P(xx, (h0 + h1) / 2, (y0 + y1) / 2)); g.rotation.y = Math.PI / 2; grp.add(g); };
     glass(12.3, 13.2, F + 1.1, F + 2.0);
     for (const [y0, y1, h0, h1] of [[10.9, 11.8, F, F + 2.08], [12.3, 13.2, F + 1.1, F + 2.0]]) {
-      for (const yy of [y0, y1]) box(x - 0.06, x + 0.02, h0, h1, yy - 0.06, yy + 0.06, CAB, false);
-      for (const hh of [h0 + 0.03, h1]) box(x - 0.06, x + 0.02, hh - 0.06, hh + 0.03, y0, y1, CAB, false);
+      for (const yy of [y0, y1]) box(x - 0.06, x + 0.02, h0, h1, yy - 0.06, yy + 0.06, PVC, false);          // białe ramy PCV (nowa stolarka)
+      for (const hh of [h0 + 0.03, h1]) box(x - 0.06, x + 0.02, hh - 0.06, hh + 0.03, y0, y1, PVC, false);
     }
-    box(x, x + 0.01, F + 1.52, F + 1.58, 12.3, 13.2, CAB, false); box(x, x + 0.01, F + 1.1, F + 2.0, 12.72, 12.78, CAB, false);                                     // szczebliny (krzyż)
+    box(x, x + 0.01, F + 1.1, F + 2.0, 12.72, 12.78, PVC, false);                                     // szczebliny (krzyż)
     // okno w miejscu drugich drzwi ze sceny: dół zamurowany od zewnątrz (tynk elewacji), z zewnątrz rama i parapet
     box(11.535, 11.565, 3.28, F + 1.1, 12.3, 13.2, CREAM);
     box(11.535, 11.6, F + 2.0, 5.38, 12.3, 13.2, CREAM, false);
     box(11.54, 11.62, F + 1.06, F + 1.12, 12.25, 13.25, FRAME, false);                                // parapet zewnętrzny
-    box(11.54, 11.6, F + 1.52, F + 1.58, 12.3, 13.2, FRAME, false); box(11.54, 11.6, F + 1.1, F + 2.0, 12.72, 12.78, FRAME, false);
+    box(11.54, 11.6, F + 1.1, F + 2.0, 12.72, 12.78, PVC, false);
     box(x - 0.25, x, F + 1.06, F + 1.1, 12.2, 13.3, CAB);                                              // parapet
     box(x - 0.2, x - 0.12, F + 0.12, F + 0.66, 12.4, 13.1, M(0xe8e8e4, { roughness: 0.5 }), false);  // kaloryfer
-    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 2.2), CURTAIN); c.position.copy(P(x - 0.12, F + 1.1, 10.55)); c.rotation.y = Math.PI / 2; grp.add(c);
-    const c2 = c.clone(); c2.scale.set(0.8, 0.62, 1); c2.position.copy(P(x - 0.12, F + 1.4, 13.5)); grp.add(c2);
+    // długie złote zasłony w fałdach (zdjęcia): przy drzwiach na taras i przy oknie, drążek z kółkami
+    const drape = (yc, w, hTop, len) => { const g = new THREE.PlaneGeometry(w, len, 16, 1), A = g.attributes.position; for (let i = 0; i < A.count; i++) A.setZ(i, Math.sin(A.getX(i) / w * Math.PI * 9) * 0.035); g.computeVertexNormals(); const c = new THREE.Mesh(g, CURTAIN); c.position.copy(P(x - 0.13, hTop - len / 2, yc)); c.rotation.y = Math.PI / 2; grp.add(c); };
+    drape(10.6, 0.55, F + 2.25, 2.2); drape(12.05, 0.5, F + 2.25, 2.2); drape(13.35, 0.3, F + 2.25, 2.2);
+    box(x - 0.17, x - 0.14, F + 2.27, F + 2.3, 10.2, 13.5, M(0x5a3020), false);
   }
 
   // ---- poddasze według szkicu Janka: po prawej od schodów aneks kuchenny (bliżej frontu) i kredens przeszklony
@@ -409,22 +452,117 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   for (const [y, c] of [[9.6, 0xf0f0f0], [9.95, 0xd8c070], [10.4, 0xf0f0f0], [10.75, 0x7aa0c0], [11.1, 0xd8c070]]) cyl((KR[0] + KR[1]) / 2, y, F + 1.12, F + 1.3, 0.07, M(c));   // naczynia za szybą
   box(KR[0], KR[1], F + 0.9, F + 0.93, KR[2], KR[3], TOP, false);
   box(6.2, 6.34, F, ceilAt(6.27, 8.6), 8.95, 9.09, BEAM);                                                               // drewniany słupek nośny
-  // stół pod oknami przybudówki, cztery krzesła
-  box(8.25, 9.35, F + 0.72, F + 0.76, 7.45, 8.55, CAB);
-  for (const [x, y] of [[8.31, 7.51], [9.29, 7.51], [8.31, 8.49], [9.29, 8.49]]) box(x - 0.03, x + 0.03, F, F + 0.72, y - 0.03, y + 0.03, CAB, false);
-  for (const [x, y] of [[7.95, 7.7], [7.95, 8.3], [9.65, 7.7], [9.65, 8.3]]) { box(x - 0.2, x + 0.2, F + 0.44, F + 0.48, y - 0.2, y + 0.2, CAB, false); for (const dx of [-0.16, 0.16]) for (const dy of [-0.16, 0.16]) box(x + dx - 0.02, x + dx + 0.02, F, F + 0.44, y + dy - 0.02, y + dy + 0.02, CAB, false); box(x + (x < 8.8 ? -0.2 : 0.18) - 0.02, x + (x < 8.8 ? -0.18 : 0.2), F + 0.48, F + 0.95, y - 0.2, y + 0.2, CAB, false); }
+  // ---- według zdjęć (6.12.2026): stół z blatem „marmurkowym” na drewnianych nogach (koziołkach) przy blacie pod oknem,
+  // rzeźbione krzesła z czerwonymi poduszkami w kwiatki, niebieskie krzesła z drewnianymi poręczami
+  const local = (x, y, a) => { const g = new THREE.Group(); g.position.copy(P(x, F, y)); g.rotation.y = a; grp.add(g); return g; };
+  const lbox = (g, x0, x1, h0, h1, y0, y1, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), m); o.position.set((x0 + x1) / 2, (h0 + h1) / 2, -(y0 + y1) / 2); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+  const PINE = M(0xc98d4e, { roughness: 0.55 }), PINE_D = M(0x9a5f2e, { roughness: 0.55 });
+  const marble = new THREE.MeshStandardMaterial({ roughness: 0.25, map: tex(256, 256, (c, w, h) => {
+    c.fillStyle = '#e4e2dc'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 26; i++) { c.strokeStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '170,168,160'},${0.35 + Math.random() * 0.4})`; c.lineWidth = 1 + Math.random() * 3; c.beginPath(); let x = Math.random() * w, y = Math.random() * h; c.moveTo(x, y); for (let k = 0; k < 8; k++) { x += 20 + Math.random() * 30; y += (Math.random() - 0.5) * 40; c.quadraticCurveTo(x - 10, y + 15, x, y); } c.stroke(); }
+  }) });
+  const flowerCush = new THREE.MeshStandardMaterial({ roughness: 1, map: tex(64, 64, (c, w, h) => { c.fillStyle = '#b8262c'; c.fillRect(0, 0, w, h); for (let i = 0; i < 22; i++) { const x = Math.random() * w, y = Math.random() * h; c.fillStyle = '#f0e6e0'; for (let p = 0; p < 5; p++) { c.beginPath(); c.arc(x + Math.cos(p * 1.26) * 2.5, y + Math.sin(p * 1.26) * 2.5, 1.8, 0, 6.3); c.fill(); } c.fillStyle = '#6a9a5a'; c.fillRect(x + 3, y + 2, 3, 1.5); } }) });
+  const BLUE = M(0x3a5f8e, { roughness: 0.95 }), METAL = M(0x2a2a2c, { metalness: 0.6, roughness: 0.4 });
+  function woodChair(x, y, a) {                     // przód krzesła w stronę kąta a (oparcie z tyłu)
+    const g = local(x, y, a);
+    lbox(g, -0.2, 0.2, 0.42, 0.46, -0.2, 0.2, PINE_D); lbox(g, -0.19, 0.19, 0.46, 0.49, -0.19, 0.19, flowerCush);
+    for (const [lx, ly] of [[-0.16, -0.16], [-0.16, 0.16], [0.16, -0.16], [0.16, 0.16]]) { const l = lbox(g, lx - 0.02, lx + 0.02, 0, 0.43, ly - 0.02, ly + 0.02, PINE_D); l.rotation.set(ly * 0.5, 0, -lx * 0.5); }
+    const back = lbox(g, -0.21, -0.18, 0.46, 0.98, -0.2, 0.2, PINE_D); back.rotation.z = 0.12;
+    lbox(g, -0.235, -0.155, 0.83, 0.87, -0.07, 0.07, M(0x2a1a10));              // wycięty uchwyt w oparciu
+    statics.push(g.children[0]); return g;
+  }
+  function blueChair(x, y, a) {
+    const g = local(x, y, a);
+    lbox(g, -0.22, 0.22, 0.42, 0.5, -0.23, 0.23, BLUE);
+    const back = lbox(g, -0.26, -0.2, 0.5, 0.92, -0.22, 0.22, BLUE); back.rotation.z = 0.1;
+    for (const s of [-1, 1]) {
+      lbox(g, -0.22, 0.2, 0.66, 0.69, s * 0.27 - 0.025, s * 0.27 + 0.025, PINE);          // drewniana poręcz
+      lbox(g, 0.17, 0.2, 0, 0.67, s * 0.27 - 0.012, s * 0.27 + 0.012, METAL); lbox(g, -0.22, -0.19, 0, 0.67, s * 0.25 - 0.012, s * 0.25 + 0.012, METAL);
+      lbox(g, -0.22, 0.2, 0, 0.025, s * 0.26 - 0.012, s * 0.26 + 0.012, METAL);
+    }
+    statics.push(g.children[0]); return g;
+  }
+  { const T = [8.85, 9.75, 7.4, 8.5];
+    box(T[0], T[1], F + 0.74, F + 0.78, T[2], T[3], marble); box(T[0] - 0.01, T[1] + 0.01, F + 0.73, F + 0.745, T[2] - 0.01, T[3] + 0.01, PINE);
+    for (const x of [T[0] + 0.12, T[1] - 0.12]) { box(x - 0.025, x + 0.025, F + 0.06, F + 0.73, 7.6, 8.3, PINE, false); box(x - 0.04, x + 0.04, F, F + 0.07, 7.45, 8.45, PINE, false); }
+    box(T[0] + 0.12, T[1] - 0.12, F + 0.18, F + 0.24, 7.92, 7.98, PINE, false);                          // belka łącząca nogi
+    woodChair(8.55, 7.95, 0); woodChair(10.06, 7.95, Math.PI); blueChair(9.3, 8.95, -Math.PI / 2);
+    box(9.3, 9.32, F + 0.78, F + 0.79, 7.6, 7.78, BLACK, false);                                         // pilot
+    cyl(9.5, 8.15, F + 0.78, F + 0.9, 0.04, M(0xdfe8ea, { transparent: true, opacity: 0.5, roughness: 0.05 }));   // szklanka z paluszkami
+  }
   const CH = [7.95, 9.35, 10.0, 11.0];                                                                                 // komin pośrodku pokoju
   box(CH[0], CH[1], F, ceilAt(8.6, 10.5), CH[2], CH[3], WHITE);
-  // część dzienna: kanapa narożna (rdzawa tkanina, drewniana podstawa), półki pod skosem, telewizor, stolik, kanapa morska
-  box(10.75, 11.5, F, F + 0.1, 7.0, 9.1, LIGHTWOOD); box(10.75, 11.5, F + 0.1, F + 0.45, 7.0, 9.1, SOFA); box(11.3, 11.5, F + 0.45, F + 0.85, 7.0, 9.1, SOFA);
-  box(9.95, 10.75, F, F + 0.1, 8.42, 9.1, LIGHTWOOD); box(9.95, 10.75, F + 0.1, F + 0.45, 8.42, 9.1, SOFA); box(9.95, 10.75, F + 0.45, F + 0.8, 8.95, 9.1, SOFA);
-  box(11.28, 11.52, F + 1.02, F + 1.05, 7.4, 9.0, LIGHTWOOD, false);                                                 // półka
-  box(11.33, 11.5, F + 1.05, F + 1.17, 7.5, 7.75, M(0x303030)); box(11.33, 11.48, F + 1.05, F + 1.28, 7.9, 8.4, M(0x7a2e2e)); box(11.33, 11.48, F + 1.05, F + 1.25, 8.45, 8.8, M(0x2e4e7a));
-  { const lamp = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.14, 12, 1, true), new THREE.MeshStandardMaterial({ color: 0xf0e2c0, emissive: 0xffc870, emissiveIntensity: 0.8, side: THREE.DoubleSide })); lamp.position.copy(P(11.4, F + 1.2, 7.3)); grp.add(lamp); }
-  box(9.95, 10.75, F, F + 0.45, 7.05, 7.4, CAB);                                                                       // szafka RTV
-  box(9.98, 10.72, F + 0.47, F + 0.92, 7.2, 7.26, BLACK); box(10.25, 10.45, F + 0.45, F + 0.47, 7.15, 7.35, BLACK);    // telewizor
-  box(9.95, 10.6, F + 0.4, F + 0.44, 9.4, 10.05, M(0xd8c8a8)); for (const [x, y] of [[10.0, 9.45], [10.55, 9.45], [10.0, 10.0], [10.55, 10.0]]) cyl(x, y, F, F + 0.4, 0.02, BLACK);
-  box(9.85, 11.35, F, F + 0.42, 12.12, 12.95, SEA); box(9.85, 11.35, F + 0.42, F + 0.85, 12.8, 12.97, SEA); for (const x of [9.85, 11.25]) box(x, x + 0.1, F, F + 0.6, 12.12, 12.95, SEA);
+  // ---- część dzienna (zdjęcia): brązowa kanapa narożna złożona (siedzisko i oparcia, bez pościeli), sosnowa podstawa,
+  // telewizor na sosnowej szafce na kółkach w rogu, na ścianie od tarasu: plakat z rybami, półka z radiem, kinkiet, słupek z zegarem
+  { const fab = tex(128, 128, (c, w, h) => { c.fillStyle = '#7b4526'; c.fillRect(0, 0, w, h); for (let i = 0; i < 2600; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '45,20,8' : '170,100,55'},${0.25 + Math.random() * 0.3})`; c.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); } }, 2, 2);
+    const SOF = new THREE.MeshStandardMaterial({ map: fab, roughness: 1 }), BTN = M(0x4a2414, { roughness: 1 });
+    // run: siedzisko od a do b wzdłuż osi, oparcie po stronie side; segmenty poduszek co ok. 0,6 m
+    const run = (axis, a, b, s0, s1, back) => {
+      const B = (u0, u1, v0, v1, h0, h1, m, solid = true) => axis === 'y' ? box(v0, v1, h0, h1, u0, u1, m, solid) : box(u0, u1, h0, h1, v0, v1, m, solid);
+      B(a, b, s0, s1, F, F + 0.17, PINE);                                                                 // sosnowa skrzynia
+      const n = Math.max(1, Math.round((b - a) / 0.62)), d = (b - a) / n, [b0, b1] = back;
+      const sv0 = b0 < s0 + 0.1 ? b1 : s0, sv1 = b0 < s0 + 0.1 ? s1 : b0;
+      for (let i = 0; i < n; i++) {
+        const u0 = a + d * i + 0.006, u1 = a + d * (i + 1) - 0.006;
+        B(u0, u1, sv0, sv1, F + 0.17, F + 0.43, SOF);                                                     // siedzisko
+        B(u0, u1, b0, b1, F + 0.17, F + 0.86, SOF, false);                                                // oparcie
+        for (const hh of [F + 0.55, F + 0.72]) for (const f of [0.3, 0.7]) {                              // guziki pikowania
+          const uu = u0 + (u1 - u0) * f, vv = b0 < s0 + 0.1 ? b1 + 0.005 : b0 - 0.005;
+          axis === 'y' ? box(vv - 0.012, vv + 0.012, hh - 0.012, hh + 0.012, uu - 0.012, uu + 0.012, BTN, false) : box(uu - 0.012, uu + 0.012, hh - 0.012, hh + 0.012, vv - 0.012, vv + 0.012, BTN, false);
+        }
+      }
+    };
+    run('y', 8.25, 10.45, 10.7, 11.5, [11.28, 11.5]);                                                       // wzdłuż ściany od tarasu
+    run('x', 9.75, 10.7, 9.65, 10.45, [10.23, 10.45]);                                                      // krótszy bok
+    box(10.7, 11.5, F, F + 0.62, 8.11, 8.25, PINE);                                                           // drewniany bok przy telewizorze
+    box(9.62, 9.76, F, F + 0.6, 9.65, 10.45, SOF);                                                           // wałek na końcu krótszego boku
+    // szafka RTV na kółkach i telewizor ustawiony skośnie w stronę kanapy
+    const TV = [10.35, 11.0, 7.55, 8.05];                                 // pod skosem przy szczycie, przed kanapą
+    box(TV[0], TV[1], F + 0.05, F + 0.08, TV[2], TV[3], PINE); box(TV[0], TV[1], F + 0.3, F + 0.33, TV[2], TV[3], PINE); box(TV[0], TV[1], F + 0.55, F + 0.58, TV[2], TV[3], PINE);
+    for (const x of [TV[0] + 0.02, TV[1] - 0.02]) box(x - 0.02, x + 0.02, F + 0.05, F + 0.58, TV[2], TV[3], PINE, false);
+    for (const [x, y] of [[TV[0] + 0.05, TV[2] + 0.05], [TV[1] - 0.05, TV[2] + 0.05], [TV[0] + 0.05, TV[3] - 0.05], [TV[1] - 0.05, TV[3] - 0.05]]) cyl(x, y, F, F + 0.05, 0.025, BLACK);
+    box(TV[0] + 0.06, TV[1] - 0.06, F + 0.33, F + 0.45, TV[2] + 0.06, TV[3] - 0.06, M(0xe0c89a), false);    // skrzynka z drobiazgami
+    box(TV[0] + 0.06, TV[0] + 0.3, F + 0.08, F + 0.28, TV[2] + 0.05, TV[3] - 0.05, M(0x4a8a4a), false);
+    const pitch = tex(128, 80, (c, w, h) => { c.fillStyle = '#2f9a4a'; c.fillRect(0, 0, w, h); c.fillStyle = '#3aaa55'; for (let x = 0; x < w; x += 16) c.fillRect(x, 0, 8, h); c.strokeStyle = '#e8f0e8'; c.strokeRect(6, 18, w - 12, h - 24); c.fillStyle = '#20302a'; c.fillRect(0, 0, w, 14); for (let i = 0; i < 14; i++) { c.fillStyle = i % 2 ? '#e04040' : '#2040c0'; c.fillRect(10 + Math.random() * (w - 20), 24 + Math.random() * (h - 34), 2, 4); } });
+    const tvg = local((TV[0] + TV[1]) / 2, (TV[2] + TV[3]) / 2, 0.5);                       // ekran w stronę kanapy i stołu
+    lbox(tvg, -0.42, 0.42, 0.6, 1.1, -0.03, 0.03, BLACK); lbox(tvg, -0.12, 0.12, 0.58, 0.6, -0.1, 0.1, BLACK);
+    { const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.45), new THREE.MeshStandardMaterial({ map: pitch, emissive: 0xffffff, emissiveMap: pitch, emissiveIntensity: 0.5 })); sc.position.set(0, 0.85, -0.035); sc.rotation.y = Math.PI; tvg.add(sc); }
+    // ściana od tarasu nad kanapą
+    const XW = X1 - 0.015, onWall = (o, y, h) => { o.position.copy(P(XW, h, y)); o.rotation.y = -Math.PI / 2; grp.add(o); return o; };
+    const fish = tex(192, 256, (c, w, h) => { c.fillStyle = '#c8d4d8'; c.fillRect(0, 0, w, h); c.fillStyle = '#20304a'; c.font = 'italic 16px serif'; c.fillText('Mer Rouge', 60, 20); c.fillText('Rotes Meer', 56, h - 8);
+      const cols = ['#e0a020', '#3070c0', '#d04040', '#40a0a0', '#f0d040', '#806040', '#2050a0', '#e06090'];
+      for (let i = 0; i < 46; i++) { const x = 14 + (i % 6) * 29 + Math.random() * 6, y = 34 + Math.floor(i / 6) * 26 + Math.random() * 6; c.fillStyle = cols[i % cols.length]; c.beginPath(); c.ellipse(x, y, 10, 5, 0, 0, 6.3); c.fill(); c.beginPath(); c.moveTo(x - 9, y); c.lineTo(x - 15, y - 5); c.lineTo(x - 15, y + 5); c.fill(); }
+      c.fillStyle = '#505a68'; c.beginPath(); c.moveTo(80, 120); c.lineTo(120, 105); c.lineTo(110, 140); c.fill(); });
+    onWall(new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.82), new THREE.MeshStandardMaterial({ map: fish, roughness: 0.4 })), 8.75, F + 1.3);
+    box(11.2, 11.52, F + 1.76, F + 1.79, 8.3, 9.75, PINE_D, false);                                       // półka
+    box(11.25, 11.45, F + 1.79, F + 1.93, 8.6, 9.05, M(0x5a3a22, { roughness: 0.5 }), false);             // radio
+    box(11.3, 11.45, F + 1.79, F + 1.83, 8.15, 8.4, BLACK, false); box(11.295, 11.3, F + 1.8, F + 1.82, 8.2, 8.27, M(0x20ff40, { emissive: 0x20ff40, emissiveIntensity: 1 }), false);   // dekoder
+    box(11.25, 11.45, F + 1.79, F + 2.0, 9.2, 9.45, M(0xd8e8f0, { transparent: true, opacity: 0.5 }), false);   // stojak z kartkami
+    // słupek konstrukcji ściany z zegarem (zielona tarcza z awokado) i skośny miecz schodzący do rogu przy telewizorze
+    box(11.42, 11.53, F, ceilAt(11.4, 10.0) - 0.01, 9.92, 10.06, BEAM);
+    beam(P(11.47, F + 2.45, 9.95), P(11.47, F + 0.95, 7.7), 0.1, 0.12);
+    { const ck = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.04, 24), M(0xb8d070)); ck.rotation.z = Math.PI / 2; ck.position.copy(P(11.39, F + 2.15, 9.99)); grp.add(ck);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 6, 24), BLACK); rim.rotation.y = Math.PI / 2; rim.position.copy(P(11.38, F + 2.15, 9.99)); grp.add(rim);
+      const av = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), M(0x6a8a30)); av.scale.set(0.3, 1, 0.7); av.position.copy(P(11.37, F + 2.13, 9.99)); grp.add(av);
+      box(11.36, 11.365, F + 2.14, F + 2.26, 9.98, 10.0, BLACK, false); }
+    // kinkiet z żółtym abażurem na drewnianej podstawie
+    box(11.42, 11.52, F + 1.2, F + 1.45, 9.7, 9.8, PINE, false);
+    { const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.2, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0xf0e080, emissive: 0xffd050, emissiveIntensity: 0.8, side: THREE.DoubleSide })); sh.position.copy(P(11.32, F + 1.55, 9.75)); grp.add(sh); }
+    light(11.2, F + 1.55, 9.6, 0xffd890, 1.2, 4);
+    // duża biała lampa wisząca nad kanapą
+    cyl(10.55, 9.1, F + 2.05, ceilAt(10.55, 9.1), 0.006, BLACK);
+    { const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.25, 0.42, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2dc, emissiveIntensity: 0.9, side: THREE.DoubleSide })); sh.position.copy(P(10.55, F + 1.88, 9.1)); grp.add(sh); }
+    light(10.55, F + 1.7, 9.1, 0xfff0dc, 1.6, 6);
+  }
+  // biurko z laptopem i niebieskie krzesła przy tylnej ścianie (zdjęcie od strony telewizora)
+  { const D = [10.35, 11.35, 12.3, 12.95];
+    box(D[0], D[1], F + 0.72, F + 0.75, D[2], D[3], M(0xeceae4, { roughness: 0.5 }));
+    for (const [x, y] of [[D[0] + 0.04, D[2] + 0.04], [D[1] - 0.04, D[2] + 0.04], [D[0] + 0.04, D[3] - 0.04], [D[1] - 0.04, D[3] - 0.04]]) box(x - 0.02, x + 0.02, F, F + 0.72, y - 0.02, y + 0.02, METAL, false);
+    box(10.7, 11.05, F + 0.75, F + 0.77, 12.45, 12.7, M(0x202022), false);
+    { const s = box(10.7, 11.05, F + 0.77, F + 1.0, 12.71, 12.73, M(0x202022), false); s.rotation.x = 0.25; }
+    blueChair(10.0, 12.6, 0); blueChair(10.85, 11.95, Math.PI / 2); blueChair(8.6, 12.85, -Math.PI / 2);
+    box(8.05, 8.45, F, F + 0.3, 12.5, 12.85, M(0xc8a870, { roughness: 1 }), false);                      // kosz wiklinowy
+  }
   // łazienka (dłuższa, aż pod skos): wchodząc, po lewej prysznic, umywalka z lustrem, sedes, dalej skos;
   // po prawej wieszaczki z ręcznikami i biały grzejnik drabinkowy na ścianie
   const PORC = M(0xf4f4f4, { roughness: 0.35 }), CHROME = M(0xc8ccd0, { metalness: 0.8, roughness: 0.25 }), LX = SX[0] + 0.02;
@@ -446,9 +584,43 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     for (let h = h0 + 0.06; h < h1; h += 0.09) box(BX - 0.075, BX - 0.045, h - 0.012, h + 0.012, y0, y1, RAD, false);
     box(BX - 0.11, BX - 0.07, F + 0.9, F + 1.3, y0 + 0.08, y1 - 0.08, M(0xd8c070, { roughness: 1 }), false); }       // ręcznik na grzejniku
   light(6.4, 5.4, 14.2, 0xfff0d8, 1.4, 5);
-  { const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffd8a0, emissiveIntensity: 0.9 })); b.position.copy(P(6.4, 5.72, 14.0)); grp.add(b); }
+  // łazienka według zdjęcia: ściany wyłożone ciemnoturkusowymi płytkami „marmurkowymi” do wysokości 2 m, okrągła lampa z kloszem
+  // z rowkowanego szkła, turkusowy wieszak na ścianie
+  { const tl = tex(128, 128, (c, w, h) => { c.fillStyle = '#2f6670'; c.fillRect(0, 0, w, h);
+      for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(${Math.random() < 0.5 ? '20,50,70' : '90,150,160'},${0.15 + Math.random() * 0.2})`; c.beginPath(); c.ellipse(Math.random() * w, Math.random() * h, 6 + Math.random() * 20, 3 + Math.random() * 8, Math.random() * 3, 0, 6.3); c.fill(); }
+      c.strokeStyle = '#c8d8d8'; c.lineWidth = 3; c.strokeRect(0, 0, w, h); });
+    tl.repeat.set(3.3, 3.3);
+    const TILEB = new THREE.MeshStandardMaterial({ map: tl, roughness: 0.25, side: THREE.DoubleSide });
+    const cap = (k, axis) => pt => Math.min(F + 2.0, (axis === 'x' ? ceilAt(k, pt) : ceilAt(pt, k)) - 0.02);
+    wall('x', SX[0] + 0.012, BATH + 0.01, Y1, F, [], TILEB, cap(SX[0], 'x'));
+    wall('y', BATH + 0.012, SX[0], BX, F, [[6.55, 7.45, F - 0.1, F + 2.05]], TILEB, cap(BATH, 'y'));
+    wall('x', BX - 0.012, BATH + 0.01, Y1, F, [], TILEB, cap(BX, 'x'));
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff0d0, emissiveIntensity: 1.1, roughness: 0.2 }));
+    dome.scale.y = 0.45; dome.rotation.x = Math.PI; dome.position.copy(P(6.4, ceilAt(6.4, 14.0) - 0.01, 14.0)); grp.add(dome);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.015, 6, 24), M(0xe8e8e8)); ring.rotation.x = Math.PI / 2; ring.position.copy(P(6.4, ceilAt(6.4, 14.0) - 0.012, 14.0)); grp.add(ring);
+    box(BX - 0.04, BX - 0.012, F + 1.62, F + 1.66, 13.55, 14.25, M(0x2a9a98, { roughness: 0.4 }), false);   // turkusowy wieszak
+  }
   // sypialnia: dwa łóżka, stolik na kółkach, szafa z półkami pod skosem; drzwi przesuwne
-  for (const [x0, x1, y0, y1] of [[BX + 0.05, BX + 0.95, 13.5, 15.7], [8.9, 10.75, 15.2, 16.25]]) { box(x0, x1, F, F + 0.3, y0, y1, LIGHTWOOD); box(x0 + 0.03, x1 - 0.03, F + 0.3, F + 0.48, y0 + 0.03, y1 - 0.03, M(0xe8e4da)); }
+  for (const [x0, x1, y0, y1] of [[BX + 0.05, BX + 0.95, 13.5, 15.7], [8.9, 10.75, 15.2, 16.25]]) { box(x0, x1, F, F + 0.3, y0, y1, LIGHTWOOD); box(x0 + 0.03, x1 - 0.03, F + 0.3, F + 0.48, y0 + 0.03, y1 - 0.03, M(0xf2f0ea)); }
+  // pościel jak na zdjęciach: kremowa w czerwone zawijasy, z pasami czerwieni, brązu i pomarańczu; drugie łóżko z żółtą narzutą
+  { const duvet = tex(256, 256, (c, w, h) => { c.fillStyle = '#f0d8c8'; c.fillRect(0, 0, w, h);
+      c.lineWidth = 3; for (let i = 0; i < 14; i++) { c.strokeStyle = i % 3 ? '#c8303a' : '#a86a3a'; c.beginPath(); const x = Math.random() * w * 0.6, y = Math.random() * h; c.arc(x, y, 8 + Math.random() * 18, Math.random() * 3, 3 + Math.random() * 3); c.stroke(); }
+      for (const [x, ww, col] of [[0.62, 0.08, '#d0202a'], [0.7, 0.03, '#f4e8e0'], [0.73, 0.05, '#d0202a'], [0.78, 0.02, '#2a1410'], [0.8, 0.04, '#e87a20'], [0.84, 0.03, '#a86a3a'], [0.87, 0.13, '#3a1418']]) { c.fillStyle = col; c.fillRect(x * w, 0, ww * w, h); } });
+    const DUV = new THREE.MeshStandardMaterial({ map: duvet, roughness: 1 }), PIL = new THREE.MeshStandardMaterial({ map: duvet, roughness: 1 });
+    const dv = box(BX + 0.1, BX + 0.92, F + 0.48, F + 0.62, 14.05, 15.68, DUV, false); dv.rotation.z = 0.04;
+    for (const [y, r] of [[13.72, 0.2], [13.95, -0.25]]) { const pl = box(BX + 0.15, BX + 0.75, F + 0.48, F + 0.64, y - 0.17, y + 0.17, PIL, false); pl.rotation.y = r; }
+    box(8.95, 10.7, F + 0.48, F + 0.53, 15.25, 16.2, M(0xd8b030, { roughness: 1 }), false);                   // żółta narzuta
+    const stripes = tex(64, 64, (c, w, h) => { for (let x = 0; x < w; x += 8) { c.fillStyle = ['#c02a20', '#e8a030', '#5a2010', '#d84a20'][x / 8 % 4]; c.fillRect(x, 0, 8, h); } });
+    box(9.3, 9.95, F, F + 0.42, 14.75, 15.12, new THREE.MeshStandardMaterial({ map: stripes, roughness: 1 }));    // pufa w pasy
+    // okno dachowe nad łóżkiem (w skosie od tyłu), w jasnej drewnianej obudowie
+    const sky = (x0, x1, y0, y1) => { const pos = [], c = (x, y) => [x, ceilAt(x, y) - 0.012, -y];
+      pos.push(...c(x0, y0), ...c(x1, y0), ...c(x1, y1), ...c(x0, y0), ...c(x1, y1), ...c(x0, y1));
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+      grp.add(new THREE.Mesh(g, GLASS));
+      for (const x of [x0 - 0.04, x1 + 0.04]) beam(P(x, ceilAt(x, y0) - 0.06, y0), P(x, ceilAt(x, y1) - 0.06, y1), 0.08, 0.12, LIGHTWOOD);
+      for (const y of [y0, y1]) beam(P(x0 - 0.08, ceilAt(x0, y) - 0.06, y), P(x1 + 0.08, ceilAt(x1, y) - 0.06, y), 0.08, 0.12, LIGHTWOOD); };
+    sky(8.75, 9.4, 14.5, 15.4);
+  }
   box(10.05, 10.7, F + 0.08, F + 0.6, 13.5, 14.1, LIGHTWOOD); for (const [x, y] of [[10.1, 13.55], [10.65, 13.55], [10.1, 14.05], [10.65, 14.05]]) cyl(x, y, F, F + 0.08, 0.035, BLACK);
   for (let y = 13.45; y < 16.25; y += 0.5) box(10.8, 11.5, F, Math.min(F + 1.9, ceilAt(11, y + 0.5) - 0.05), y, Math.min(16.25, y + 0.5), CAB);
 
@@ -529,15 +701,10 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     picture(10.6, F + 1.4, 13.05, 1.0, 0.7, 0, forest);                   // nad kanapą morską
     picture(SX[0] + 0.02, FG + 2.25, 11.4, 0.6, 0.45, Math.PI / 2, flowers);   // na klatce schodowej
     picture(BX + 0.02, F + 1.25, 14.6, 0.8, 0.55, Math.PI / 2, lake);     // nad łóżkiem w sypialni
-    // zegar na boku komina
-    { const ck = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 24), M(0xf4f0e6)); ck.rotation.z = Math.PI / 2; ck.position.copy(P(CH[1] + 0.02, F + 1.85, 10.5)); grp.add(ck);
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.015, 6, 24), BLACK); rim.rotation.y = Math.PI / 2; rim.position.copy(P(CH[1] + 0.03, F + 1.85, 10.5)); grp.add(rim);
-      box(CH[1] + 0.04, CH[1] + 0.05, F + 1.84, F + 1.96, 10.49, 10.51, BLACK, false); box(CH[1] + 0.04, CH[1] + 0.05, F + 1.84, F + 1.86, 10.5, 10.6, BLACK, false); }
     // rośliny w doniczkach
     const LEAF = M(0x3f7a35, { roughness: 0.9, flatShading: true }), POT = M(0xb0603a, { roughness: 0.8 });
     const plant = (x, y, h, s = 1) => { cyl(x, y, h, h + 0.16 * s, 0.09 * s, POT); for (let k = 0; k < 3; k++) { const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13 * s, 0), LEAF); l.position.copy(P(x + (k - 1) * 0.06 * s, h + (0.26 + k * 0.07) * s, y + (k % 2 ? 0.05 : -0.04) * s)); l.rotation.set(k, k * 2, 0); grp.add(l); } };
-    for (const x of [8.9, 9.8, 10.7]) plant(x, DY + 0.22, 4.46, 0.7);     // na parapecie lukarny
-    plant(11.25, 9.45, F, 1.6); plant(11.3, 12.75, F + 1.1, 0.6); plant(7.95, 13.0, F, 1.3); plant(KR[0] + 0.22, 11.2, F + 1.9, 0.6);
+      plant(9.55, 10.85, F, 1.4); plant(11.3, 12.75, F + 1.1, 0.6); plant(7.95, 13.0, F, 1.3); plant(KR[0] + 0.22, 11.2, F + 1.9, 0.6);
     // dywany
     const rugTex = (a, b) => tex(128, 96, (c, w, h) => { c.fillStyle = a; c.fillRect(0, 0, w, h); c.strokeStyle = b; c.lineWidth = 4; c.strokeRect(8, 8, w - 16, h - 16); c.strokeRect(20, 20, w - 40, h - 40); for (let i = 0; i < 6; i++) { c.fillStyle = b; c.fillRect(30 + i * 12, h / 2 - 4, 6, 8); } });
     { const r = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.3).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: rugTex('#7a3a2a', '#d8b878'), roughness: 1 })); r.position.copy(P(10.25, F + 0.006, 9.75)); grp.add(r); }
@@ -593,13 +760,70 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   blk(1, SX[0], 11.5, 13.25, 13.5);                           // tylna ściana pokoju (drzwi niżej)
   blk(1, BX - 0.1, BX + 0.15, 13.5, 16.25);                    // ściana łazienka / sypialnia
   B1(KF[0], KF[1], KF[2] - 0.02, KF[3] + 0.02); B1(KS[0] - 0.02, KS[1] + 0.02, KS[2], KS[3] + 0.02); B1(KR[0], KR[1], KR[2], KR[3]);
-  B1(6.2, 6.34, 8.95, 9.09); B1(8.25, 9.35, 7.45, 8.55); B1(7.75, 8.15, 7.5, 8.5); B1(9.45, 9.85, 7.5, 8.5); B1(CH[0], CH[1], CH[2], CH[3]);
-  B1(11.1, 11.4, 9.3, 9.6); B1(7.8, 8.1, 12.85, 13.15);
-  B1(9.95, 11.5, 7.0, 9.1); B1(9.95, 10.75, 7.05, 7.4); B1(9.85, 11.35, 12.12, 12.95);
+  B1(6.2, 6.34, 8.95, 9.09); B1(8.85, 9.75, 7.38, 8.5); B1(8.33, 8.77, 7.73, 8.17); B1(9.84, 10.28, 7.73, 8.17); B1(9.05, 9.55, 8.7, 9.2); B1(DORMER[0], DORMER[1], DY, DY + 0.5); B1(CH[0], CH[1], CH[2], CH[3]);
+  B1(9.4, 9.7, 10.7, 11.0); B1(7.8, 8.1, 12.85, 13.15);
+  B1(10.7, 11.5, 8.1, 10.45); B1(9.62, 10.7, 9.65, 10.45); B1(10.35, 11.0, 7.55, 8.05); B1(10.35, 11.35, 12.3, 12.95); B1(9.75, 10.25, 12.35, 12.85); B1(10.6, 11.1, 11.7, 12.2); B1(8.35, 8.85, 12.6, 13.1); B1(8.05, 8.45, 12.5, 12.85);
   B1(LX, LX + 0.97, BATH, 14.3); B1(LX, LX + 0.5, 14.5, 15.15); B1(LX, LX + 0.6, 15.3, 15.75); B1(BX - 0.12, BX, 14.45, 15.0);
-  B1(BX + 0.05, BX + 0.95, 13.5, 15.7); B1(8.9, 10.75, 15.2, 16.25); B1(10.05, 10.7, 13.5, 14.1); B1(10.8, 11.5, 13.45, 16.25);
+  B1(BX + 0.05, BX + 0.95, 13.5, 15.7); B1(8.9, 10.75, 15.2, 16.25); B1(10.05, 10.7, 13.5, 14.1); B1(9.3, 9.95, 14.75, 15.12); B1(10.8, 11.5, 13.45, 16.25);
   // taras na piętrze (dłuższy o 1,8 m i szerszy o 0,5 m): wyjście przez drzwi przeszklone, balustrada dookoła
   fill(1, 11.75, 14.25, 10.25, 16.5, 3.25);
+  // ---- taras według zdjęć: deski kompozytowe (brązowe, ryflowane), balustrada z sosnowych słupków i trzech desek,
+  // cztery białe fotele z tworzywa, biały składany stolik, parasol na wysięgniku z krzyżową podstawą w rogu przy ścianie
+  { const TD = 3.25, DX = [11.57, 14.4], DYY = [10.1, 16.7];
+    const wpc = tex(128, 256, (c, w, h) => { for (let x = 0; x < w; x += 32) { const v = 100 + Math.random() * 18 | 0; c.fillStyle = `rgb(${v + 12},${v - 18},${v - 42})`; c.fillRect(x, 0, 32, h);
+      c.fillStyle = 'rgba(40,20,10,0.35)'; for (let k = 3; k < 30; k += 4) c.fillRect(x + k, 0, 1, h); c.fillStyle = '#2a1a12'; c.fillRect(x, 0, 2, h); c.fillRect(x, Math.random() * h, 32, 2); } });
+    const deckM = new THREE.MeshStandardMaterial({ map: wpc, roughness: 0.7 });
+    { const g = new THREE.PlaneGeometry(DX[1] - DX[0], DYY[1] - DYY[0]).rotateX(-Math.PI / 2), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (DX[1] - DX[0]) / 0.6, uv.getY(i) * (DYY[1] - DYY[0]) / 2.4);
+      const o = new THREE.Mesh(g, deckM); o.position.copy(P((DX[0] + DX[1]) / 2, TD + 0.006, (DYY[0] + DYY[1]) / 2)); o.receiveShadow = true; grp.add(o); }
+    const RAIL = M(0xb5662a, { roughness: 0.6 }), PX = DX[1] - 0.05, PY0 = DYY[0] + 0.05, PY1 = DYY[1] - 0.05;
+    const posts = [];
+    for (const [x0, x1, y0, y1] of [[DX[0] + 0.02, PX, PY0, PY0], [PX, PX, PY0, PY1], [DX[0] + 0.02, PX, PY1, PY1]]) {
+      const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 1.6));
+      for (let i = 0; i <= n; i++) posts.push([x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]);
+      for (const hh of [0.12, 0.55, 0.98]) {
+        const t = hh > 0.9 ? 0.07 : 0.05;
+        x0 === x1 ? box(x0 - 0.035, x0 + 0.035, TD + hh - 0.05, TD + hh + 0.05, y0 - 0.04, y1 + 0.04, RAIL, false) : box(x0 - 0.04, x1 + 0.04, TD + hh - 0.05, TD + hh + 0.05, y0 - t / 2, y0 + t / 2, RAIL, false);
+      }
+      box(Math.min(x0, x1) - 0.06, Math.max(x0, x1) + 0.06, TD + 1.03, TD + 1.07, Math.min(y0, y1) - 0.06, Math.max(y0, y1) + 0.06, RAIL);   // pochwyt
+    }
+    for (const [x, y] of posts) box(x - 0.045, x + 0.045, TD - 0.1, TD + 1.03, y - 0.045, y + 0.045, RAIL);
+    // białe fotele z tworzywa: siedzisko i półokrągła skorupa oparcia z podłokietnikami
+    const PLAST = M(0xf3f3ef, { roughness: 0.45, side: THREE.DoubleSide });
+    const armchair = (x, y, a) => {
+      const g = new THREE.Group(); g.position.copy(P(x, TD, y)); g.rotation.y = a; grp.add(g);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.5), PLAST); seat.position.y = 0.36; g.add(seat);
+      const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.42, 20, 1, true, Math.PI, Math.PI), PLAST); shell.position.set(-0.02, 0.56, 0); shell.rotation.y = -Math.PI / 2; shell.scale.set(1, 1, 0.85); g.add(shell);
+      for (const [lx, lz] of [[0.2, 0.2], [0.2, -0.2], [-0.2, 0.2], [-0.2, -0.2]]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.36, 0.07), PLAST); l.position.set(lx, 0.18, lz); g.add(l); }
+      g.children.forEach(o => { o.castShadow = true; }); statics.push(seat);
+      blockCells(x - 0.3, x + 0.3, y - 0.3, y + 0.3, 1);
+    };
+    const C0 = [13.05, 11.55];
+    armchair(12.4, 11.0, Math.atan2(C0[1] - 11.0, C0[0] - 12.4)); armchair(13.75, 10.95, Math.atan2(C0[1] - 10.95, C0[0] - 13.75));
+    armchair(12.45, 12.2, Math.atan2(C0[1] - 12.2, C0[0] - 12.45)); armchair(13.7, 12.15, Math.atan2(C0[1] - 12.15, C0[0] - 13.7));
+    box(C0[0] - 0.3, C0[0] + 0.3, TD + 0.62, TD + 0.65, C0[1] - 0.3, C0[1] + 0.3, PLAST);                  // składany stolik
+    for (const s of [-1, 1]) { const l = box(C0[0] - 0.015, C0[0] + 0.015, TD, TD + 0.64, C0[1] - 0.012, C0[1] + 0.012, PLAST, false); l.rotation.x = s * 0.5; l.scale.y = 1.1; }
+    blockCells(C0[0] - 0.3, C0[0] + 0.3, C0[1] - 0.3, C0[1] + 0.3, 1);
+    // parasol na wysięgniku: krzyżowa podstawa w rogu przy ścianie, wygięty maszt, ośmiokątny ciemny daszek nad fotelami
+    { const B = [11.85, 10.42], ALU = M(0xb8bcc0, { metalness: 0.7, roughness: 0.35 });
+      for (const r of [Math.PI / 4, -Math.PI / 4]) { const arm = box(B[0] - 0.45, B[0] + 0.45, TD, TD + 0.06, B[1] - 0.04, B[1] + 0.04, ALU, false); arm.rotation.y = r; }
+      cyl(B[0], B[1], TD, TD + 2.3, 0.035, ALU);
+      const curve = new THREE.QuadraticBezierCurve3(P(B[0], TD + 2.3, B[1]), P(B[0] + 0.3, TD + 2.85, B[1] + 0.3), P(C0[0], TD + 2.7, C0[1]));
+      grp.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.03, 8), ALU));
+      cyl(C0[0], C0[1], TD + 2.05, TD + 2.72, 0.02, ALU);
+      const can = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.45, 8, 1, true), M(0x75586f, { roughness: 0.9, side: THREE.DoubleSide })); can.position.copy(P(C0[0], TD + 2.5, C0[1])); can.castShadow = true; grp.add(can);
+      blockCells(B[0] - 0.2, B[0] + 0.2, B[1] - 0.2, B[1] + 0.2, 1); }
+    // szare krzesło składane w głębi tarasu
+    { const g = new THREE.Group(); g.position.copy(P(13.7, TD, 15.6)); g.rotation.y = Math.PI; grp.add(g); const ALU = M(0x9a9ea2, { metalness: 0.6, roughness: 0.4 }), SL = M(0x22262a, { roughness: 0.9 });
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.03, 0.48), SL); seat.position.y = 0.42; g.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.75, 0.48), SL); back.position.set(-0.28, 0.8, 0); back.rotation.z = -0.25; g.add(back);
+      for (const z of [-0.24, 0.24]) { const a1 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.85, 0.03), ALU); a1.position.set(0.12, 0.42, z); a1.rotation.z = 0.3; g.add(a1); const a2 = a1.clone(); a2.position.x = -0.15; a2.rotation.z = -0.3; g.add(a2); const ar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.03, 0.04), ALU); ar.position.set(0, 0.65, z); g.add(ar); }
+      statics.push(seat); blockCells(13.4, 14.0, 15.3, 15.9, 1); }
+    // białe ramy PCV od zewnątrz: drzwi na taras i kwadratowe okno
+    for (const [y0, y1, h0, h1] of [[10.9, 11.8, F, F + 2.08], [12.3, 13.2, F + 1.1, F + 2.0]]) {
+      for (const yy of [y0, y1]) box(11.53, 11.6, h0, h1, yy - 0.06, yy + 0.06, PVC, false);
+      for (const hh of [h0 + 0.03, h1]) box(11.53, 11.6, hh - 0.06, hh + 0.03, y0, y1, PVC, false);
+    }
+  }
   blk(1, 14.25, 14.5, 10.0, 16.75); blk(1, 11.5, 14.5, 10.0, 10.25); blk(1, 11.5, 14.5, 16.5, 16.75);
 
   // ---- drzwi: obrót na zawiasie (albo przesuw), kolizja w siatce idzie za stanem drzwi
@@ -637,7 +861,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   // 4) poddasze: łazienka i sypialnia (przesuwne), taras
   leafDoor({ name: 'łazienka', hinge: [6.55, BATH - 0.03], base: F, w: 0.9, slide: [0.86, 0], level: 1, cells: [6.5, 7.5, 13.25, 13.5] });
   leafDoor({ name: 'sypialnia', hinge: [9.0, BATH - 0.03], base: F, w: 1.0, slide: [0.96, 0], level: 1, cells: [9.0, 10.0, 13.25, 13.5], open: true });
-  leafDoor({ name: 'taras', hinge: [X1 - 0.02, 10.9], base: F, w: 0.9, h: 2.06, rot0: Math.PI / 2, rot1: Math.PI / 2 - 1.35, level: 1, cells: [11.5, 11.75, 11.0, 11.75], mat: M(0x8a5a34), glassPane: true });
+  leafDoor({ name: 'taras', hinge: [X1 - 0.02, 10.9], base: F, w: 0.9, h: 2.06, rot0: Math.PI / 2, rot1: Math.PI / 2 - 1.35, level: 1, cells: [11.5, 11.75, 11.0, 11.75], mat: M(0xf4f4f2, { roughness: 0.4 }), glassPane: true });
 
   const place = d => {
     const e = ease(d.k);

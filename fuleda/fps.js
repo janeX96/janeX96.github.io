@@ -61,6 +61,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   // Basia. Krzyk syntezowany: piła -> lekki przester (chrypa) -> formanty samogłoski „a”.
   // Jeden stały głos: wysokość i barwa są wspólne dla każdego krzyku (niski, zdarty kobiecy głos).
   const VOICE = { f0: 330, formants: [[1000, 6, 1], [1500, 8, 0.7], [2950, 10, 0.3], [4100, 12, 0.12]] };
+  let basiaCicho = false;          // plakat WANTED na tablicy: wycisza Basię (krzyk, kwestie, jęki)
   function scream(npc) {
     const t0 = ac.currentTime + 0.02;
     const env = ac.createGain(); env.gain.value = 0;
@@ -101,7 +102,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   };
   if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.addEventListener?.('voiceschanged', loadVoices); }
   function say(npc, text) {
-    if (muted || !('speechSynthesis' in window)) return 0;
+    if (muted || basiaCicho || !('speechSynthesis' in window)) return 0;
     const d = camera.position.distanceTo(npc.root.position);
     const vol = Math.min(0.5, 0.65 - d / 50);
     if (vol <= 0.03) return 0;
@@ -773,7 +774,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     death: [[1.3, 'a', 1.2, 0.5], [1.0, 'o', 1.1, 0.45], [1.6, 'a', 1.35, 0.4], [0.9, 'u', 1.0, 0.5]],
   };
   function vocal(npc, kind) {
-    if (!ac || !started) return;
+    if (!ac || !started || (basiaCicho && npc.kind === 'woman')) return;
     const now = ac.currentTime;
     if (kind !== 'death' && (npc.voiceUntil || 0) > now) return;
     const woman = npc.kind === 'woman';
@@ -1121,7 +1122,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
         const near = camera.position.distanceTo(npc.root.position) < 20;
         for (const pl of npc.model.plachty) { if (near) { POST.krokPlachty(pl, npc.model, dt / 2); POST.krokPlachty(pl, npc.model, dt / 2); } else POST.krokPlachty(pl, npc.model, dt); }
       }
-      if (npc.kind === 'woman' && npc.alive && ac && started) {
+      if (npc.kind === 'woman' && npc.alive && ac && started && !basiaCicho) {
         if (!npc.panner) npc.panner = panner(npc.root.position, 3);
         setPos(npc.panner, V(0, npc.prone ? 0.3 : 1.3, 0).add(npc.root.position));
         npc.voiceT -= dt;
@@ -1141,6 +1142,8 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     setDriving(b) { driving = b; trigger = false; aiming = false; },
     vehicle: { npcs, hitByCar, ac: () => ac, master: () => master, noise: () => noise(), burst: (...a) => ac && burst(...a) },
     update, reload, select, punch,
+    get basiaCicho() { return basiaCicho; },
+    set basiaCicho(v) { basiaCicho = v; if (v && 'speechSynthesis' in window) speechSynthesis.cancel(); },
     // tryb mapy: obszar pojawiania się postaci (x, y Blendera), ile przechodniów, czy jest Basia; stare postacie znikają
     setMode({ area: a, count = NPC_COUNT, woman = true }) {
       for (const n of [...npcs]) removeNpc(n);

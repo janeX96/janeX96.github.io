@@ -173,12 +173,20 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
   }
 
   // ciąg komórek gospodarczych: niskie, połączone murowane boksy z drzwiami co kilka metrów i czasem małym okienkiem, dach z papy
-  function sheds({ cx, cy, len, wid, rot = 0, doorSide = 1 }) {
+  function sheds({ cx, cy, len, wid, rot = 0, doorSide = 1, whiteEnd = false }) {
     const base = g(cx, cy), grp = new THREE.Group(); grp.position.set(cx, base, -cy); grp.rotation.y = rot; scene.add(grp);
     const n = Math.max(2, Math.round(len / 2.6)), seg = len / n;
     for (let i = 0; i < n; i++) {
       const h = 2.3 + rnd(-0.15, 0.2), x = -len / 2 + seg * (i + 0.5);
-      const box = new THREE.Mesh(new THREE.BoxGeometry(seg + 0.01, h, wid), wallMatFor(rnd() < 0.6 ? 'brick' : 'plaster')); box.position.set(x, h / 2, 0); box.castShadow = box.receiveShadow = true; grp.add(box); statics.push(box);
+      // whiteEnd: ostatnia komórka od strony tarasu jak na zdjęciach z tarasu (6.12.2026): biała, jasnobrązowe i ciemne drzwi, okienko
+      const white = whiteEnd && i === n - 1, wm = wallMatFor(rnd() < 0.6 ? 'brick' : 'plaster');
+      const box = new THREE.Mesh(new THREE.BoxGeometry(seg + 0.01, h, wid), white ? new THREE.MeshStandardMaterial({ map: plasterTex, color: 0xf4f1ea, roughness: 0.95 }) : wm); box.position.set(x, h / 2, 0); box.castShadow = box.receiveShadow = true; grp.add(box); statics.push(box);
+      if (white) {
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(seg + 0.06, 0.08, wid + 0.5), tarMat); roof.position.set(x, h + 0.12, 0); roof.rotation.x = 0.06 * doorSide; grp.add(roof);
+        for (const [dx, col] of [[-0.3, 0x9a6a45], [0.65, 0x3b2e26]]) { const d = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.9), new THREE.MeshStandardMaterial({ map: plankTex, color: col, roughness: 0.85 })); d.position.set(x + dx, 0.95, doorSide * (wid / 2 + 0.02)); if (doorSide < 0) d.rotation.y = Math.PI; grp.add(d); }
+        const w = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.35), winDark); w.position.set(x - 0.95, 1.6, doorSide * (wid / 2 + 0.02)); if (doorSide < 0) w.rotation.y = Math.PI; grp.add(w);
+        rnd(); continue;
+      }
       const roof = new THREE.Mesh(new THREE.BoxGeometry(seg + 0.06, 0.08, wid + 0.5), tarMat); roof.position.set(x, h + 0.12, 0); roof.rotation.x = 0.06 * doorSide; grp.add(roof);
       const door = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.9), shedDoor); door.position.set(x - seg * 0.15, 0.95, doorSide * (wid / 2 + 0.02)); if (doorSide < 0) door.rotation.y = Math.PI; grp.add(door);
       if (rnd() < 0.5) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.35), winDark); w.position.set(x + seg * 0.28, 1.6, doorSide * (wid / 2 + 0.02)); if (doorSide < 0) w.rotation.y = Math.PI; grp.add(w); }
@@ -216,7 +224,7 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
   }
 
   // ---- obiekty ze szkicu
-  sheds({ cx: -1.4, cy: 24.2, len: 11.9, wid: 3.3, rot: -0.12, doorSide: 1 });                        // komórki w ciągu (drzwi i okienka od jeziora)
+  sheds({ cx: -1.4, cy: 24.2, len: 11.9, wid: 3.3, rot: -0.12, doorSide: 1, whiteEnd: true });                        // komórki w ciągu (drzwi i okienka od jeziora)
   sheds({ cx: 43.3, cy: 44.0, len: 19, wid: 3.6, rot: 0.03, doorSide: 1 });                            // komórki przy domu szeregowym (też od jeziora)
   // tył głównego budynku (to mieszkania szeregowe): drzwi, okna w białych ramach, drewniane altanki-zadaszenia nad wejściami, ławki
   { const Y = 16.52, units = [[-6.5, -2.0], [-2.0, 2.5], [2.5, 7.0], [7.0, 11.5]];

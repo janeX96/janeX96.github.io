@@ -3,8 +3,9 @@ import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
 import { buildMieszkanie, carveScene, SPLIT } from './mieszkanie.js';
+import { buildDzialka } from './dzialka.js';
 import * as POST from './postacie.js';
-import { buildTestowa, kartkaTestMode } from './testowa.js';
+import { buildTestowa, kartkaTestMode, plakatWanted } from './testowa.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 const STARE = new URLSearchParams(location.search).has('stare');  // ?stare = postacie z nagrania w starym wyglądzie (porównanie)
@@ -491,6 +492,9 @@ async function main() {
     W = NW; grid = NG; window.__phantom = phantom;
     grid2 = new Int16Array(N).fill(-32768);
   }
+  // 4a) Działka przed domem schodząca do jeziora (dzialka.js): nowy profil terenu, schody, rzeczy ze zdjęć
+  const dzialka = buildDzialka({ scene, envMeshes, W, grid });
+  statics.push(...dzialka.statics);
   const blockSet = (x, by_) => { const ix = Math.floor((x - W.x0) / W.cell), iy = Math.floor((by_ - W.y0) / W.cell); if (ix >= 0 && iy >= 0 && ix < W.w && iy < W.h) grid[iy * W.w + ix] = -32768; };
   const okolica = OK.buildOkolica({
     scene, ground, gravelTex, grassMat: envMeshes.find(m => m.name === 'M_grass')?.material ?? new THREE.MeshStandardMaterial({ color: 0x3a5a2a }),
@@ -637,17 +641,21 @@ async function main() {
   testMap = buildTestowa({ scene });
   statics.push(...testMap.statics); okolica.shootables.push(...testMap.shootables);
   const FULEDA_AREA = { x0: -25, x1: 60, y0: -18, y1: 60 };
-  let kartka = null;
+  let kartka = null, plakat = null;
   {   // tablica ogłoszeń (po przesunięciu): przód zwrócony w stronę +z, kartka po prawej stronie, obok papierów
-    let x1 = -1e9, zf = -1e9, y0 = 1e9, y1 = -1e9;
+    let x0 = 1e9, x1 = -1e9, zf = -1e9, y0 = 1e9, y1 = -1e9;
     for (const m of envMeshes) {
       if (m.name !== 'M_door_brown') continue;
       const P = m.geometry.attributes.position.array;
       for (let i = 0; i < P.length; i += 3) if (P[i] > 19.5 && P[i] < 21.6 && P[i + 2] > -5.6 && P[i + 2] < -4.7 && P[i + 1] > 0.8 && P[i + 1] < 2.2) {
-        x1 = Math.max(x1, P[i]); zf = Math.max(zf, P[i + 2]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]);
+        x0 = Math.min(x0, P[i]); x1 = Math.max(x1, P[i]); zf = Math.max(zf, P[i + 2]); y0 = Math.min(y0, P[i + 1]); y1 = Math.max(y1, P[i + 1]);
       }
     }
-    if (x1 > -1e8) kartka = kartkaTestMode({ scene, at: new THREE.Vector3(x1 - 0.2, (y0 + y1) / 2, zf + 0.012), normal: new THREE.Vector3(0, 0, 1) });
+    if (x1 > -1e8) {
+      kartka = kartkaTestMode({ scene, at: new THREE.Vector3(x1 - 0.2, (y0 + y1) / 2, zf + 0.012), normal: new THREE.Vector3(0, 0, 1) });
+      // plakat WANTED z Basią po lewej stronie tablicy (na starych ogłoszeniach)
+      plakat = plakatWanted({ scene, renderer, POST, at: new THREE.Vector3(x0 + 0.33, (y0 + y1) / 2 + 0.02, zf + 0.02), normal: new THREE.Vector3(0, 0, 1) });
+    }
   }
   let testMode = false;
   const moonP = moon.position.clone(), moonT = moon.target.position.clone();
@@ -661,12 +669,21 @@ async function main() {
   }
   // przycisk w zasięgu ręki: odległość od oczu i patrzenie mniej więcej w jego stronę
   const camFwd = new THREE.Vector3();
+  // rzeczy do użycia klawiszem E: wybierana ta, na którą najbardziej patrzysz
+  const wyciszBasie = () => { fps.basiaCicho = !fps.basiaCicho; plakat?.setCicho(fps.basiaCicho); };
   function przycisk() {
     if (car.driving) return null;
-    const b = testMode ? testMap.backBtnPos : kartka?.btnPos; if (!b) return null;
-    const d = camera.position.distanceTo(b); if (d > 2.2) return null;
-    camera.getWorldDirection(camFwd); if (camFwd.dot(b.clone().sub(camera.position).normalize()) < 0.5) return null;
-    return testMode ? 'Powrót na Fuledę' : 'TEST MODE: mapa testowa';
+    const cele = testMode ? [[testMap.backBtnPos, 'Powrót na Fuledę', () => przenies(false)]]
+      : [[kartka?.btnPos, 'TEST MODE: mapa testowa', () => przenies(true)],
+         [plakat?.pos, () => fps.basiaCicho ? 'Basia: włącz dźwięk' : 'Basia: wycisz', wyciszBasie]];
+    camera.getWorldDirection(camFwd);
+    let best = null, bd = 0.5;
+    for (const [b, nazwa, akcja] of cele) {
+      if (!b || camera.position.distanceTo(b) > 2.2) continue;
+      const dot = camFwd.dot(b.clone().sub(camera.position).normalize());
+      if (dot > bd) { bd = dot; best = { nazwa: typeof nazwa === 'function' ? nazwa() : nazwa, akcja }; }
+    }
+    return best;
   }
   const camRay = new THREE.Raycaster(), camDir = new THREE.Vector3();
   const camBlockers = statics.filter(m => !/grass|lawn|road|terrain|gravel|sand|dirt|ground|path/i.test(m.name) && (m.geometry.index?.count ?? m.geometry.attributes.position.count) < 300000);
@@ -677,7 +694,7 @@ async function main() {
     hand: keys.has('Space') || touchHand, horn: keys.has('KeyH') || touchHorn,
   });
   function interact() {
-    if (przycisk()) { przenies(!testMode); return; }
+    { const b = przycisk(); if (b) { b.akcja(); return; } }
     if (car.driving || car.near(pos)) { toggleCar(); return; }
     const d = mieszkanie.doors.nearest(pos.x, -pos.z, feet);
     if (d) mieszkanie.doors.toggle(d);
@@ -830,7 +847,7 @@ async function main() {
     }
     { const d = !car.driving && !nearCar ? mieszkanie.doors.nearest(pos.x, -pos.z, feet) : null, b = przycisk();
       useHint.style.display = d || b ? '' : 'none';
-      if (b) useHint.textContent = `${fine ? 'E' : '✋'} – ${b}`;
+      if (b) useHint.textContent = `${fine ? 'E' : '✋'} – ${b.nazwa}`;
       else if (d) useHint.textContent = `${fine ? 'E' : '✋'} – ${d.open ? 'zamknij' : 'otwórz'} drzwi`; }
     fps.update(dt);
     okolica.updateBalls(dt, car.driving ? null : new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz }, car);
@@ -839,7 +856,7 @@ async function main() {
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
-  window.__dbg = { przenies, get testMode() { return testMode; }, testMap, kartka, aktorzy, pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, setView: (x, z, y, p, ref = 0) => { pos.set(x, 0, z); feet = surface(x, z, ref) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
+  window.__dbg = { plakat, przycisk, przenies, get testMode() { return testMode; }, testMap, kartka, aktorzy, pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, setView: (x, z, y, p, ref = 0) => { pos.set(x, 0, z); feet = surface(x, z, ref) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
   $('go').disabled = false;
   $('go').textContent = 'Wejdź na Fuledę';

@@ -183,7 +183,7 @@ function generuj(s) {
     const c = U.spodnie.kolor, mapa = U.spodnie.mapa, typ = U.spodnie.typ || 'dlugie';
     rury.push({ rings: miednica(o1 * .8), kolor: c, mapa, czesc: 'torso' });
     const koniec = typ === 'krotkie' ? LL - thL * .7 : typ === 'majtki' ? LL - .035 * H : undefined;
-    const ukr = typ === 'dlugie' ? ['thigh', 'shin'] : typ === 'krotkie' ? ['thigh'] : [];
+    const ukr = typ === 'dlugie' ? ['thigh', 'shin'] : [];      // krótkie spodenki i majtki: udo widać spod nogawki aż do kolana
     both(L => { rury.push({ rings: nogawka(L, typ === 'majtki' ? o1 * .5 : o1, koniec), kolor: c, mapa, czesc: 'leg' + L }); ukr.forEach(x => { ukryj.add(`${x}.${L}`); ukryjZ.add(`${x}.${L}`); }); if (typ !== 'dlugie') ukryjZ.add(`thigh.${L}`); });
     ukryj.add('hips');
   }

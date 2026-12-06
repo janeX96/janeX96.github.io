@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `testowa.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `testowa.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `dzialka.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -182,3 +182,13 @@ odcięta ręka lub noga leci razem ze swoim rękawem lub nogawką. Postacie z na
   Przenosi na mapę testową (`testowa.js`): park ze ścieżkami, fontanną, ławkami, koszami, latarniami, drzewami
   i boiskiem z bramkami; około 20 losowych NPC (bez Basi), piłki, pachołki, skrzynki i beczki do kopania i strzelania.
   Słupek „Powrót na Fuledę” przy miejscu startu odsyła z powrotem pod tablicę.
+
+## Mieszkanie, taras i działka według zdjęć (6.12.2026)
+
+Zdjęcia, z których budowana jest mapa, są w folderze projektu `zdjecia_mapy\` (`2026-12-06_wnetrze_otoczenie_dzialka\` i `wczesniejsze\`).
+
+- **Mieszkanie na górze** (`mieszkanie.js`): jaśniejsze panele; w lukarnie szeroki blat z drewna z półkami i pudełkami, białe klamki PCV, półka z dzbankami, grzejnik, czajnik i frytkownica; złote zasłony zebrane przy oknach; stół z marmurowym blatem na sosnowych kozłach, dwa krzesła z rzeźbionym oparciem i jedno niebieskie; **brązowa narożna kanapa, złożona** (siedziska, oparcia, guziki, wałek); telewizor na szafce na kółkach w rogu; na ścianie od tarasu plakat z rybami, półka z radiem i dekoderem, ciemny słup i ukośna belka, zielony zegar, kinkiet i duża biała lampa; z tyłu białe biurko z laptopem i niebieskie krzesła; łazienka w turkusowych płytkach z okrągłą lampą; w sypialni pościel w czerwone wzory, żółty koc, pufa w paski i okno dachowe.
+- **Taras**: deska kompozytowa (brązowa, ryflowana), balustrada jak na zdjęciach (sosnowe słupki i trzy poziome deski, stara balustrada sceny usunięta przy wczytaniu), cztery białe fotele, biały składany stolik, parasol na wysięgniku z krzyżową podstawą, szare krzesło składane, białe drzwi PCV. Za tarasem betonowy słup z przewodami, jarzębina, berberys i mały świerk.
+- **Działka** (`dzialka.js`, wołana w `app.js` przed okolicą): między drogą a jeziorem, x 1,2–10. Placyk przy drodze (stół z ławkami, zielony parasol), murek z kamienia polnego (spadek 0,75 m), trawiasty skos, betonowe schody (14 stopni) z drewnianą poręczą na metalowych słupkach po stronie tarasu, na dole trawnik z betonowym krawężnikiem, biały stolik z czterema krzesłami i złożonym fioletowym parasolem w wiadrze, palety, czerwone łódki, białe kajaki, opony, gałęzie, kosiarka, jesion nad brzegiem, głazy i zielona łódka na wodzie, krzewy po bokach. Teren działki to nowa gęsta siatka trawy (co 0,1 m); stara trawa, drzewa i krzaki w tym miejscu są przesuwane o różnicę wysokości, siatka chodzenia dostaje nowe wysokości (pod murek wejdzie się tylko schodami).
+- **Lukarna** (potwierdził Janek 6.12.2026): nie dochodzi do szczytu. W `fixSceneShell` dach, deski, listwy i bok lukarny sceny (były na x 12) idą na x 10,34, połać dachu między lukarną a szczytem jest dobudowana z dachu sceny, okna sceny przesunięte o 0,84 m w lewo (razem ok. 2,3 m). W środku: `DORMER = [7,64; 10,30]`, za lukarną skos z krokwiami, telewizor i kanapa pod nim.
+- **Komórki** (`okolica.js`, `whiteEnd`): ostatnia komórka w ciągu, od strony tarasu, jest biała z jasnobrązowymi i ciemnymi drzwiami i okienkiem, jak na zdjęciach z tarasu.
