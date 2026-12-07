@@ -23,8 +23,7 @@ const TER = { cx: 13.3, dx: 0.5, cy: 12.1, dy: 1.8 };   // taras: cięcia (w prz
 const BX = 7.6;                                  // ściana łazienka / sypialnia na poddaszu
 const BB = 14.3, PT = 0.1;                       // ściana sypialni cofnięta o 1 m (wnęka 1,5 m z szafą 1 m przy łazience, Janek 6.12.2026); grubość ścian z drzwiami chowanymi
 const BD = [BX + 1.5, BX + 2.5];                 // drzwi do sypialni: 1,5 m od ściany łazienki
-export const LIFT = 0.5;                        // cały budynek stoi na podmurówce 0,5 m (Janek 7.12.2026): grupa mieszkania, światła, drzwi i sufity wyżej o LIFT
-export const SPLIT = F - 0.6 + LIFT;                   // stopy wyżej niż to = poziom poddasza
+export const SPLIT = F - 0.6;                   // stopy wyżej niż to = poziom poddasza
 
 const inStair = (x, y) => x > SX[0] - 0.05 && x < SX[1] + 0.05 && y > 9.25 && y < ST[1] + 0.05;
 const roofLine = y => Math.min(5.85, 3.68 + (y - 6.5) * 0.89, 3.88 + (16.2 - y) * 0.89);   // kilka cm pod połacią dachu
@@ -217,7 +216,7 @@ export function carveScene(meshes) {
 }
 
 export function buildMieszkanie({ scene, setCells, blockCells }) {
-  const statics = [], grp = new THREE.Group(); grp.position.y = LIFT; scene.add(grp);
+  const statics = [], grp = new THREE.Group(); scene.add(grp);
   const P = (x, h, y) => new THREE.Vector3(x, h, -y);
   const tex = (w, h, draw, rx = 1, ry = 1) => {
     const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -390,7 +389,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     lamp.position.copy(P(SX[0] + 0.08, FG + 2.5, 10.4)); grp.add(lamp);
   }
   const lights = [];
-  const light = (x, h, y, c, i, d, decay = 1.4) => { const l = new THREE.PointLight(c, i, d, decay); l.position.copy(P(x, h + LIFT, y)); scene.add(l); lights.push(l); return l; };
+  const light = (x, h, y, c, i, d, decay = 1.4) => { const l = new THREE.PointLight(c, i, d, decay); l.position.copy(P(x, h, y)); scene.add(l); lights.push(l); return l; };
   light(5.85, FG + 2.4, 10.4, 0xffd9a0, 2.2, 6);                                                       // klatka schodowa
   light(9.4, 5.4, 11.7, 0xfff0d8, 3.2, 12, 1.2);                                                        // pokój na poddaszu
   cyl(9.4, 11.7, 5.45, 5.85, 0.006, BLACK); { const shade = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0xf5e6c8, emissive: 0xffd8a0, emissiveIntensity: 0.6, side: THREE.DoubleSide })); shade.position.copy(P(9.4, 5.38, 11.7)); grp.add(shade); }
@@ -854,7 +853,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   // pivot: grupa na zawiasie; rot0/rot1: obrót zamkniętych/otwartych; slide: przesunięcie przy otwarciu;
   // cells [x0, x1, y0, y1] (wyrównane do siatki), level i floor: poziom siatki i wysokość podłogi w przejściu; rest: uchylenie na starcie
   function addDoor({ name, pivot, level, base, floor = base, rot0 = 0, rot1 = 0, slide = null, cells, open = false, rest = 0 }) {
-    const d = { name, pivot, level, base: base + LIFT, floor: floor + LIFT, rot0, rot1, slide, cells, open, rest, k: open ? 1 : rest, p0: pivot.position.clone(),
+    const d = { name, pivot, level, base, floor, rot0, rot1, slide, cells, open, rest, k: open ? 1 : rest, p0: pivot.position.clone(),
       c: { x: (cells[0] + cells[1]) / 2, y: (cells[2] + cells[3]) / 2 } };
     doors.push(d); return d;
   }
@@ -912,9 +911,9 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   // sufit nad stopami: na poddaszu skosy, na parterze sufit 3,18 m (wnęka 3,30, klatka schodowa otwarta do poddasza)
   const ceilFor = (x, y, feet = 9) => {
     if (!inside(x, y)) return Infinity;
-    if (feet > SPLIT || inStair(x, y)) return ceilAt(x, y) + LIFT;
-    if (x > 5.1 && x < 7.6 && y < 9.3) return F + LIFT;
-    return CG + LIFT;
+    if (feet > SPLIT || inStair(x, y)) return ceilAt(x, y);
+    if (x > 5.1 && x < 7.6 && y < 9.3) return F;
+    return CG;
   };
   return { statics, lights, doors: doorApi, ceilAt: ceilFor };
 }

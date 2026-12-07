@@ -87,6 +87,8 @@ W aucie: W/S gaz i hamulec, A/D skręt, Spacja ręczny i drift, H klakson, Z wid
 
 18. **Podmurówka i okolica domu (7.12.2026, prośby Janka):** cały bliźniak (z gankiem, balkonem sąsiadów, mieszkaniami i tarasem) stoi 0,5 m wyżej (`LIFT` w `mieszkanie.js`, blok 5b w `app.js`): pod nim podmurówka z jasnoszarych płytek, dawny ciemny pas płytek na szczycie zamieniony na tynk, przed wejściem i przed schodami sąsiadów po 3 nowe stopnie, z tyłu domu drzwi wyżej z podestami. Taras: podest z płytek 0,5 m pod całym tarasem ze stopniem od zewnątrz, taras tylko na 4 słupkach w rogach. Usunięte świerki sceny stojące na drogach, przy komórkach i na placu zabaw (z „dziwną konstrukcją”); przy placu zabaw stół z ławkami i ławka. Ciąg komórek kończy się w linii szczytu domu. Studnia z zaroślami, drzewo i tablica metr dalej od tarasu, droga obok też; przy studni bez donicy i mniej butelek. Droga za domem (wzdłuż komórek) i droga przez furtkę na działkę to udeptana trawa. Kopia sprzed zmian: `kopie\web_przed_podmurowka_2026-12-07`.
 
+- **Poprawki 7.12.2026 wieczorem:** tablica ogłoszeń stoi na trawie 1,5 m od drogi (x 20,3–21,9, y 6,1–6,9), kartka TEST MODE i plakat WANTED szukają jej w nowym miejscu; drzewo za tablicą odsunięte (+4,7 m w x). Plac zabaw (ze stołem i ławkami), ogródek warzywny i działka z domem-altaną (płoty, furtka, droga przez furtkę, drzewa) przesunięte o 3 m w +x: przy komórkach jest przejście.
+
 ---
 
 ## 5. Znane ograniczenia i otwarte sprawy

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
-import { buildMieszkanie, carveScene, SPLIT, LIFT } from './mieszkanie.js';
+import { buildMieszkanie, carveScene, SPLIT } from './mieszkanie.js';
 import { buildDzialka } from './dzialka.js';
 import * as POST from './postacie.js';
 import { buildTestowa, kartkaTestMode, plakatWanted } from './testowa.js';
@@ -299,14 +299,14 @@ async function main() {
   // ---- po podniesieniu Sztygara (7:04,5–7:07,5): 5 s później Łukasz puszcza i Sztygar stoi sam; przy „ja tam nie idę”
   // wskazuje okno mieszkania na dole, potem idzie powoli do prawych drzwi (parter). Senior wchodzi pierwszy, reszta idzie za nimi.
   // Ruch liczony z czasu nagrania (działa przewijanie). Czasy w sekundach nagrania.
-  const SCENA = { sam: 429.5, wskaz: 431, wskazK: 434.8, przejscie: 1.2 };       // 5 s po początku podnoszenia (7:04,5); 7:11 „ja tam nie idę, tam nie chodzę” (Janek)
-  const OKNO = new THREE.Vector3(9.55, 2.1 + LIFT, -6.5);                                 // okno przy rogu, parter (three: z = −y Blendera)
-  const TRASY = {      // t0: start [s], v: prędkość [m/s], pkt: punkty (x, y Blendera) po miejscu z chwili SCENA.sam; 8:20 wchodzą po schodach (Janek)
-    Senior: { t0: 492, v: .85, pkt: [[7.6, 5.0], [7.15, 6.6], [7.1, 8.9], [7.1, 9.45], [7.6, 10.4], [7.9, 11.3]] },
-    Sztygard: { t0: 488.5, v: .42, pkt: [[7.4, 5.0], [7.0, 6.6], [7.0, 8.9], [7.0, 9.45], [7.2, 10.1]], chwiej: true },
-    L_Lukasz: { t0: 490, v: .42, pkt: [[7.8, 4.7], [7.1, 6.3], [7.0, 8.0]] },
-    J_Janek: { t0: 491, v: .45, pkt: [[8.3, 5.0], [7.75, 6.1], [7.55, 6.85]] },
-    M_Marek: { t0: 491.5, v: .5, pkt: [[8.6, 4.5], [6.6, 5.8], [6.35, 6.7]] },
+  const SCENA = { sam: 432.5, wskaz: 434, wskazK: 437.5, przejscie: 1.2 };       // „ja tam nie idę” przyjęte na ok. 7:14 (do potwierdzenia)
+  const OKNO = new THREE.Vector3(9.55, 2.1, -6.5);                                 // okno przy rogu, parter (three: z = −y Blendera)
+  const TRASY = {      // t0: start [s], v: prędkość [m/s], pkt: punkty (x, y Blendera) po miejscu z chwili SCENA.sam
+    Senior: { t0: 437, v: .85, pkt: [[7.6, 5.0], [7.15, 6.6], [7.1, 8.9], [7.1, 9.45], [7.6, 10.4], [7.9, 11.3]] },
+    Sztygard: { t0: 438, v: .42, pkt: [[7.4, 5.0], [7.0, 6.6], [7.0, 8.9], [7.0, 9.45], [7.2, 10.1]], chwiej: true },
+    L_Lukasz: { t0: 440, v: .42, pkt: [[7.8, 4.7], [7.1, 6.3], [7.0, 8.0]] },
+    J_Janek: { t0: 440.5, v: .45, pkt: [[8.3, 5.0], [7.75, 6.1], [7.55, 6.85]] },
+    M_Marek: { t0: 441, v: .5, pkt: [[8.6, 4.5], [6.6, 5.8], [6.35, 6.7]] },
   };
   const sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
   {   // miejsce i kierunek każdej postaci w chwili SCENA.sam (z nagranej animacji), z tego trasy
@@ -451,49 +451,12 @@ async function main() {
     for (const [ix, iy] of freeRect(x0, x1, y0, y1)) { const j = (iy + rows) * W.w + ix + cols; if (j >= 0 && j < grid.length) grid[j] = -32768; }
   }
   { const away = (x, y, d) => { const vx = x - 12.7, vy = y - 12.5, L = Math.hypot(vx, vy); return [vx / L * d, vy / L * d]; };
-    // Janek 7.12.2026: studnia (razem z zaroślami wokół niej), drzewo i tablica jeszcze o metr dalej od tarasu
-    moveScene(/^M_(concrete|mossconc)$/, [14.6, 16.8, 10.4, 12.4, -1, 1], ...away(15.7, 11.35, 2.5));                   // studnia
-    moveScene(/^M_grass$/, [14.6, 16.8, 10.4, 12.4, -1, 1], ...away(15.7, 11.35, 2.5));                                 // zarośla wokół studni
-    moveScene(/^M_(board_paper|metal|wood|door_brown)$/, [18.3, 19.9, 6.1, 6.9, -1, 2.6], ...away(19.05, 6.5, 3));      // tablica
-    moveScene(/^M_bark$/, [18.4, 20.6, 9.6, 11.6, -1, 6], ...away(19.5, 10.5, 3));                                       // drzewo: pień
-    moveScene(/^M_hedge2$/, [15.2, 23.6, 7.5, 15.5, 2.3, 9], ...away(19.5, 10.5, 3));                                    //        korona
+    moveScene(/^M_(concrete|mossconc)$/, [14.6, 16.8, 10.4, 12.4, -1, 1], ...away(15.7, 11.35, 1.5));                   // studnia
+    moveScene(/^M_(board_paper|metal|wood|door_brown)$/, [18.3, 19.9, 6.1, 6.9, -1, 2.6], ...away(19.05, 6.5, 2));      // tablica
+    moveScene(/^M_bark$/, [18.4, 20.6, 9.6, 11.6, -1, 6], ...away(19.5, 10.5, 2));                                       // drzewo: pień
+    moveScene(/^M_hedge2$/, [15.2, 23.6, 7.5, 15.5, 2.3, 9], ...away(19.5, 10.5, 2));                                    //        korona
+    moveScene(/^M_(bark|spruce)$/, [14.6, 19.8, 22.8, 28.3, -1, 13], 4.5, 0);                                         // świerk z miejsca na plac zabaw
     moveScene(/^M_(swingmetal|carblack|slideblue|metal|wood|door_brown)$/, [15.8, 20.0, 14.7, 19.4, -1, 4], 0, 8.5);     // plac zabaw
-  }
-  // 1b') Janek 7.12.2026: świerki sceny za domem stały na drogach, przy komórkach i na placu zabaw: usunięte (pnie i korony),
-  //      ich komórki siatki chodzenia odblokowane. W miejscu lewego świerka (od strony komórek) drewniany stół z ławkami.
-  {
-    for (const mesh of envMeshes) {
-      if (!/^M_(bark|spruce)$/.test(mesh.name)) continue;
-      const g = mesh.geometry, P = g.attributes.position.array, I = g.index.array, keep = [];
-      for (let t = 0; t < I.length; t += 3) {
-        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
-        const x = (P[a] + P[b] + P[c]) / 3, y = -(P[a + 2] + P[b + 2] + P[c + 2]) / 3;
-        if (x > -5 && x < 30 && y > (mesh.name === 'M_spruce' ? 11.3 : 12.5) && y < 30) continue;
-        keep.push(I[t], I[t + 1], I[t + 2]);
-      }
-      g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1)); g.computeBoundingSphere();
-    }
-    for (const [x, y] of [[23.5, 18], [26.5, 14], [25.5, 22], [-2, 21], [4, 23], [13.5, 24], [17.5, 26]]) freeRect(x - 0.7, x + 0.7, y - 0.7, y + 0.7);
-    // stół piknikowy z ławkami (blat wzdłuż y) i osobna ławka przodem do placu zabaw
-    const wood = new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.85 }), woodD = new THREE.MeshStandardMaterial({ color: 0x5e4128, roughness: 0.9 });
-    const gb = (x, y) => g0(x, -y) ?? 0;
-    const bx = (x0, x1, h0, h1, y0, y1, m = wood) => {
-      const o = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), m), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-      o.position.set(cx, gb(cx, cy) + (h0 + h1) / 2, -cy); o.castShadow = o.receiveShadow = true; scene.add(o); statics.push(o); return o;
-    };
-    const blockR = (x0, x1, y0, y1) => { for (let x = x0; x <= x1; x += W.cell / 2) for (let y = y0; y <= y1; y += W.cell / 2) { const [ix, iy] = cellOf(x, y); if (ix >= 0 && iy >= 0 && ix < W.w && iy < W.h) grid[iy * W.w + ix] = -32768; } };
-    { const X = 13.6, Y = 24.6;
-      for (let i = 0; i < 5; i++) bx(X - 0.4 + i * 0.16 + 0.005, X - 0.4 + (i + 1) * 0.16 - 0.005, 0.72, 0.76, Y - 0.95, Y + 0.95);   // blat z desek
-      for (const s of [-1, 1]) {
-        bx(X + s * 0.65 - 0.14, X + s * 0.65 + 0.14, 0.42, 0.46, Y - 0.95, Y + 0.95);                                  // ławki
-        for (const dy of [-0.7, 0.7]) { bx(X + s * 0.65 - 0.03, X + s * 0.65 + 0.03, 0, 0.42, Y + dy - 0.03, Y + dy + 0.03, woodD); bx(X + s * 0.3 - 0.03, X + s * 0.3 + 0.03, 0, 0.72, Y + dy - 0.03, Y + dy + 0.03, woodD); }
-      }
-      for (const dy of [-0.7, 0.7]) bx(X - 0.8, X + 0.8, 0.36, 0.42, Y + dy - 0.03, Y + dy + 0.03, woodD);        // poprzeczki nóg
-      blockR(X - 0.8, X + 0.8, Y - 0.95, Y + 0.95); }
-    { const X = 14.9, Y = 27.6;                                                                                          // ławka z oparciem
-      bx(X - 0.2, X + 0.2, 0.42, 0.46, Y - 0.8, Y + 0.8); bx(X - 0.24, X - 0.2, 0.46, 0.9, Y - 0.8, Y + 0.8);
-      for (const dy of [-0.65, 0.65]) bx(X - 0.18, X + 0.18, 0, 0.42, Y + dy - 0.03, Y + dy + 0.03, woodD);
-      blockR(X - 0.25, X + 0.2, Y - 0.8, Y + 0.8); }
   }
 
   // 1c) Schodki do wejścia: bez poręczy, ganek i stopnie dostępne
@@ -695,77 +658,6 @@ async function main() {
     grid[i] = -32768;
   }
   // drzwi: otwarte = podłoga w przejściu, zamknięte = zamknięta komórka (na swoim poziomie siatki)
-  // 5b) Budynek na podmurówce (Janek 7.12.2026): cały bliźniak (z gankiem, balkonem sąsiadów i tarasem) podniesiony o LIFT = 0,5 m,
-  //     pod nim podmurówka z jasnoszarych płytek; dawny ciemny pas płytek na szczycie jest teraz tynkiem. Pod tarasem podest
-  //     z płytek (wys. 0,5 m) ze schodkiem, taras oparty tylko na 4 słupkach w rogach. Przed wejściami po trzy nowe stopnie.
-  {
-    const inB = (x, y) => x > -6.7 && x < 14.6 && y > 5.0 && y < 17.3;
-    const skip = /^M_(grass|gravel|hedge2?|flowerbush|concrete|mossconc|water|farforest|moon|moonpath|bark|spruce|larch|board_paper|swingmetal|slideblue)$/;
-    const midPost = y => (y > 11.5 && y < 11.9) || (y > 13.1 && y < 13.5) || (y > 14.9 && y < 15.3);
-    for (const m of envMeshes) {
-      if (skip.test(m.name)) continue;
-      const g = m.geometry, P = g.attributes.position.array, I = g.index.array, keep = [], vs = new Set();
-      let cut = 0;
-      for (let t = 0; t < I.length; t += 3) {
-        const ids = [I[t], I[t + 1], I[t + 2]];
-        let all = true, hmin = 1e9, hmax = -1e9, xmin = 1e9, xmax = -1e9, cy = 0;
-        for (const v of ids) { const x = P[v * 3], h = P[v * 3 + 1], y = -P[v * 3 + 2]; if (!inB(x, y)) all = false; hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); cy += y / 3; }
-        if (all) {
-          // środkowe słupki tarasu (zewnętrzna krawędź) i ich stopy: znikają
-          if (/^M_(door_brown|found)$/.test(m.name) && xmin > 14.05 && xmax < 14.5 && midPost(cy) && hmin < 2.85) { cut++; continue; }
-          // kamienie i stopy na gruncie poza obrysem domu zostają na ziemi (poza stopami słupków w rogach tarasu)
-          const ground = m.name === 'M_found' && hmax < 0.45 && (xmin > 11.6 || cy > 16.56 || cy < 6.45) && !(xmin > 14.05 && cy > 10 && cy < 16.8);
-          if (!ground) for (const v of ids) vs.add(v);
-        }
-        keep.push(...ids);
-      }
-      if (cut) g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1));
-      if (!vs.size) continue;
-      for (const v of vs) {
-        const h = P[v * 3 + 1];
-        P[v * 3 + 1] += m.name === 'M_ivy' ? LIFT * Math.min(1, Math.max(0, (h + 0.2) / 0.9)) : LIFT;   // bluszcz rośnie z ziemi
-      }
-      g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); g.computeBoundingBox();
-    }
-    // dawny ciemny pas płytek na szczycie: tynk jak ściana (podmurówka jest teraz niżej)
-    { const tile = envMeshes.find(m => m.name === 'M_tile_grey'), cream = envMeshes.find(m => m.name === 'M_cream'); if (tile && cream) tile.material = cream.material; }
-    // światła sceny w domu i we wnęce (lampa nad wejściem, światło okna)
-    for (const o of [...scene.children]) if (o.isLight && !o.isDirectionalLight && !mieszkanie.lights.includes(o) && inB(o.position.x, -o.position.z)) o.position.y += LIFT;
-    // podmurówka i podest pod tarasem: jasnoszare płytki 25 × 25 cm
-    const tileTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-      x.fillStyle = '#77797b'; x.fillRect(0, 0, 64, 64);
-      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const v = 168 + Math.random() * 18 | 0; x.fillStyle = `rgb(${v},${v + 1},${v + 3})`; x.fillRect(i * 32 + 1, j * 32 + 1, 30, 30); }
-      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
-    const plinthBox = (x0, x1, y0, y1, h0, h1) => {
-      const geo = new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), uv = geo.attributes.uv, n = geo.attributes.normal;
-      for (let i = 0; i < uv.count; i++) {   // płytki 0,5 m na teksturę (2 × 2 płytki), bez rozciągania na długich ścianach
-        const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), w = ay > 0.5 ? x1 - x0 : ax > 0.5 ? y1 - y0 : x1 - x0, hh = ay > 0.5 ? y1 - y0 : h1 - h0;
-        uv.setXY(i, uv.getX(i) * w / 0.5, uv.getY(i) * hh / 0.5);
-      }
-      const mat = new THREE.MeshStandardMaterial({ map: tileTex.clone(), roughness: 0.75 }); mat.map.needsUpdate = true;
-      const o = new THREE.Mesh(geo, mat); o.position.set((x0 + x1) / 2, (h0 + h1) / 2, -(y0 + y1) / 2); o.castShadow = o.receiveShadow = true; scene.add(o); statics.push(o); return o;
-    };
-    const TERR = [11.55, 14.45, 10.05, 16.75];
-    plinthBox(-6.1, 11.6, 6.45, 16.6, -0.1, LIFT + 0.01);                       // pod domem
-    plinthBox(-1.66, 4.97, 5.15, 6.5, -0.1, LIFT + 0.01);                       // pod balkonem sąsiadów i jego schodami
-    plinthBox(TERR[0], TERR[1], TERR[2], TERR[3], -0.1, LIFT);                   // podest pod tarasem
-    plinthBox(TERR[1], TERR[1] + 0.32, 12.2, 14.4, -0.1, LIFT / 2);              // stopień na podest (naprzeciw drzwi)
-    const STEPS = [0.2, 0.4, 0.6];                                               // nowe stopnie przed wnęką wejścia i przed schodami sąsiadów
-    STEPS.forEach((h, k) => { plinthBox(5.15, 7.55, 5.55 + k * 0.3, 5.85 + k * 0.3, -0.1, h); plinthBox(-2.56 + k * 0.3, -2.26 + k * 0.3, 5.2, 6.0, -0.1, h); });
-    // dwa nowe słupki tarasu przy ścianie (w rogach), jak dwa zewnętrzne
-    { const postM = envMeshes.find(m => m.name === 'M_door_brown')?.material ?? new THREE.MeshStandardMaterial({ color: 0x4a2a1a });
-      for (const y of [10.2, 16.6]) { const o = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.0, 0.2), postM); o.position.set(11.72, LIFT + 1.5, -y); o.castShadow = true; scene.add(o); statics.push(o); } }
-    // siatka chodzenia: dom (dolny poziom) i poddasze z tarasem (górny) o LIFT w górę; drzwi mieszkania mają już podniesione podłogi
-    const up = Math.round(LIFT * 1000);
-    for (let x = -6.1 + W.cell / 2; x < 11.6; x += W.cell) for (let y = 6.45 + W.cell / 2; y < 16.6; y += W.cell) { const i = cellIdx(x, y); if (grid[i] !== -32768) grid[i] += up; }
-    for (let x = -1.66 + W.cell / 2; x < 4.97; x += W.cell) for (let y = 5.15 + W.cell / 2; y < 6.45; y += W.cell) { const i = cellIdx(x, y); if (grid[i] !== -32768 && grid[i] > 100) grid[i] += up; }
-    for (let i = 0; i < grid2.length; i++) if (grid2[i] > -32767) grid2[i] += up;
-    const setR = (x0, x1, y0, y1, h) => cellSet(x0, x1 - 0.01, y0, y1 - 0.01, h === null ? -32768 : Math.round(h * 1000));
-    setR(TERR[0] + 0.05, TERR[1], TERR[2], TERR[3], LIFT);
-    setR(TERR[1], TERR[1] + 0.32, 12.2, 14.4, LIFT / 2);
-    STEPS.forEach((h, k) => { setR(5.15, 7.55, 5.55 + k * 0.3, 5.85 + k * 0.3, h); setR(-2.56 + k * 0.3, -2.26 + k * 0.3, 5.2, 6.0, h); });
-    for (const [x, y] of [[14.3, 10.2], [14.3, 16.6], [11.72, 10.2], [11.72, 16.6]]) setR(x - 0.15, x + 0.15, y - 0.15, y + 0.15, null);
-  }
   mieszkanie.doors.init((lvl, x, y, h) => { (lvl ? grid2 : grid)[cellIdx(x, y)] = h === null ? (lvl ? -32767 : -32768) : Math.round(h * 1000); });
   const EYE = 1.65, R = 0.18;
   // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.

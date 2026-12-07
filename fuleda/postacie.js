@@ -164,11 +164,11 @@ function generuj(s) {
     const [lx, , lz] = P[`thigh.${L}`], yEnd = koniec ?? LL - thL - shL + .018 * H, R = [];
     const ch = [{ b: 'hips' }, { b: `thigh.${L}`, y: LL, bw: .035 * H }, { b: `shin.${L}`, y: LL - thL, bw: .025 * H }];
     for (let y = LL + .045 * H; y >= yEnd - 1e-6; y -= st) { const x = xsL(L, y), r = Math.max(x.rx, x.rz) + off + .008 * H * smooth(LL - thL, yEnd, y); R.push({ y, cx: lx, cz: lz, rx: r, rz: r, w: wagi(ch, y, -1) }); }
-    gladz(R); for (const q of R) q.pos = posl(q.y) * 1.1;
+    gladz(R); for (const q of R) q.pos = posl(q.y);
     return R;
   }
   // pośladki: wysunięcie tyłu spodni wokół stawu biodrowego (szczyt tuż pod nim, niżej fałda)
-  const posl = y => .024 * H * (1 + .4 * t) * Math.exp(-(((y - (LL + .012 * H)) / (y < LL + .012 * H ? .038 * H : .06 * H)) ** 2));
+  const posl = y => .012 * H * (1 + .3 * t) * Math.exp(-(((y - (LL + .012 * H)) / (y < LL + .012 * H ? .038 * H : .06 * H)) ** 2));
   function miednica(off) {
     const R = [], y1 = LL - .4 * pL;
     for (let y = ySp + .006 * H; y > y1 + .03 * H; y -= st) { const x = xsT(y); R.push({ y, cx: 0, cz: x.cz, rx: x.rx + off, rz: x.rz + off, w: wagi(chT, y, 1), n: 2.3 }); }

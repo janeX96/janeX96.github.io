@@ -35,7 +35,7 @@ const ROADS_W = [
   // szkic: droga od głównej drogi łukiem obok placu zabaw i ogródka, dalej na południowy wschód
   [[30.6, 4.5], [29.6, 9.4], [27.1, 14.8], [24.6, 20.2], [26.5, 24.9], [31.1, 28.2], [36.9, 31.5], [44.6, 34.8], [52.5, 37.5], [57.2, 44.6]],
   // szkic: droga przez furtkę na posesję z domem-altaną i dalej na wschód
-  [[31.1, 28.2], [26.4, 33.4], [22.6, 38.2], [18.8, 42.5], [15.8, 46.5], [12.5, 54], [9, 63], [6, 75]],
+  [[31.1, 28.2], [28.4, 33.4], [25.6, 38.2], [21.8, 42.5], [18.8, 46.5], [13.5, 54], [9, 63], [6, 75]],
 ];
 // skupiska drzew ze zdjęcia: [px, py, promień px, ile, rodzaj]
 const TREES = [
@@ -48,8 +48,8 @@ const TREES = [
 ];
 // drzewa ze szkicu (Blender x, y)
 const SKETCH_TREES = [
-  [6, 34.4], [18.1, 36.5], [26.1, 38.7], [30.2, 39.4], [31.7, 41.4], [26.5, 42.6], [24.2, 45.1], [19.6, 46.2], [-0.9, 44.9],
-  [2.3, 42.7], [4.3, 44.8], [1.8, 39.4], [3.7, 36.6], [37.3, 8.8], [39.4, 11.2], [43.6, 9.3], [36.9, 14.1], [36.7, 16.7], [52.1, 11.4],
+  [9, 34.4], [21.1, 36.5], [29.1, 38.7], [33.2, 39.4], [34.7, 41.4], [29.5, 42.6], [27.2, 45.1], [22.6, 46.2], [2.1, 44.9],   // +3 m w x razem z działką (Janek 7.12.2026)
+  [5.3, 42.7], [7.3, 44.8], [4.8, 39.4], [6.7, 36.6], [37.3, 8.8], [39.4, 11.2], [43.6, 9.3], [36.9, 14.1], [36.7, 16.7], [52.1, 11.4],
 ];
 const FIELD = [1185, 0, 1559, 470];                               // pole uprawne
 
@@ -265,10 +265,11 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     } }
   house({ cx: 46.2, cy: 21.2, len: 13.5, wid: 10, rot: -0.1, H: 5.4, roofC: 0x6a3a2a, mixed: true, autoFence: false });  // dom szeregowy drewniano-murowany
   fence([[34.6, 6.9], [32.9, 17.0], [39.4, 18.3]]); fence([[34.6, 6.9], [53, 8.4]]);                    // ogrodzenie ogródka przed nim
-  fence([[5.2, 33.0], [-4.2, 46.3]]);                                                                   // płot (siatka) od sadu
-  fence([[5.2, 33.0], [21.2, 37.4], [22.6, 38.0], [24.2, 38.8], [33.4, 42.1]], [22.6, 38.0]);           // płot z furtką
+  // Janek 7.12.2026: działka z domem-altaną, ogródek i plac zabaw przesunięte o 3 m w prawo (+x): przejście przy komórkach
+  fence([[8.2, 33.0], [-1.2, 46.3]]);                                                                   // płot (siatka) od sadu
+  fence([[8.2, 33.0], [24.2, 37.4], [25.6, 38.0], [27.2, 38.8], [36.4, 42.1]], [25.6, 38.0]);           // płot z furtką
   // dom w kształcie altany: sześciokąt, okna dookoła, dach w kształcie ostrosłupa
-  { const cx = 10.3, cy = 40.4, R = 4.2, H = 3.0, base = g(cx, cy), grp = new THREE.Group(); grp.position.set(cx, base, -cy); scene.add(grp);
+  { const cx = 13.3, cy = 40.4, R = 4.2, H = 3.0, base = g(cx, cy), grp = new THREE.Group(); grp.position.set(cx, base, -cy); scene.add(grp);
     const wm = wallMatFor('wood'), wall = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 6, 1), wm); wall.position.y = H / 2; wall.castShadow = wall.receiveShadow = true; grp.add(wall); statics.push(wall);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(R + 0.6, 2.6, 6), M(0x7a3a2a, { roughness: 0.7 })); roof.position.y = H + 1.3; roof.castShadow = true; grp.add(roof); statics.push(roof);
     for (let i = 0; i < 6; i++) {
@@ -281,7 +282,7 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     houses.push({ door: new THREE.Vector3(cx + Math.sin(3 / 6 * Math.PI * 2 + Math.PI / 6) * R, base, -(cy + Math.cos(3 / 6 * Math.PI * 2 + Math.PI / 6) * -R)), out: new THREE.Vector3(Math.sin(Math.PI + Math.PI / 6), 0, Math.cos(Math.PI + Math.PI / 6)) });
   }
   // ogródek warzywny: grządki z warzywami, wzdłuż boku od płotu głazy i kamienie
-  { const C = [[10.0, 27.3], [6.9, 31.5], [17.3, 35.0], [20.8, 30.6]];
+  { const C = [[13.0, 27.3], [9.9, 31.5], [20.3, 35.0], [23.8, 30.6]];
     const cx = C.reduce((s, p) => s + p[0], 0) / 4, cy = C.reduce((s, p) => s + p[1], 0) / 4;
     const rot = Math.atan2(C[2][1] - C[1][1], C[2][0] - C[1][0]), len = Math.hypot(C[2][0] - C[1][0], C[2][1] - C[1][1]), wid = Math.hypot(C[0][0] - C[1][0], C[0][1] - C[1][1]);
     flatW(cx - len / 2, cx + len / 2, cy - wid / 2, cy + wid / 2, 0x4a3524, 0.02, rot);
