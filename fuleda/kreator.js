@@ -59,7 +59,7 @@ export function createKreator(el, { onChange = () => {} } = {}) {
     ${SUW.map(([k, l, a, b, s]) => `<label class="kr">${l}<input type="range" data-s="${k}" min="${a}" max="${b}" step="${s}"><output data-o="${k}"></output></label>`).join('')}
     <label class="kc">Skóra<input type="color" data-k="skora"></label>
     <label class="kc">Włosy<select data-k="styl"><option value="brak">Łysy</option><option value="krotkie">Krótkie</option><option value="lysiejace">Łysiejące</option><option value="dluzsze">Dłuższe</option></select><input type="color" data-k="wlosyK" style="margin-left:6px"></label>
-    <label class="kc">Zarost<select data-k="zarost"><option value="brak">Brak</option><option value="kilkudniowy">Kilkudniowy</option><option value="broda">Broda</option></select></label>
+    <label class="kc">Zarost<select data-k="zarost"><option value="brak">Brak</option><option value="kilkudniowy">Kilkudniowy</option><option value="broda">Broda</option><option value="kozia">Kozia bródka i wąsy</option></select></label>
     ${UBR.map(([k, l]) => `<label class="kc">${k === 'buty' ? '' : `<input type="checkbox" data-u="${k}">`}${l}<input type="color" data-c="${k}"></label>`).join('')}
   </div>`;
   const fig = $(el, '.kfig');

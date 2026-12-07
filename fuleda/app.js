@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
-import { buildMieszkanie, carveScene, SPLIT } from './mieszkanie.js';
+import { buildMieszkanie, carveScene, SPLIT, LIFT } from './mieszkanie.js';
 import { buildDzialka } from './dzialka.js';
 import * as POST from './postacie.js';
 import { buildTestowa, kartkaTestMode, plakatWanted } from './testowa.js';
@@ -52,6 +52,8 @@ async function main() {
       mat.map = t;
     }
     if (m.emissive) { mat.emissive.setRGB(...m.emissive); mat.emissiveIntensity = m.emissiveK; }
+    // okno na dole (firanka): było prawie białe; ciemniej i cieplej, jak okna mieszkania na górze
+    if (m.name === 'M_curtain') { mat.color.setRGB(.3, .24, .16); mat.emissive.setRGB(1, .72, .45); mat.emissiveIntensity = .38; }
     if (m.opacity) { mat.transparent = true; mat.opacity = m.opacity; mat.depthWrite = false; }
     if (m.nofog || m.name === 'M_moonpath') mat.fog = false;
     return mat;
@@ -63,7 +65,8 @@ async function main() {
   let base = 0;
   const envMeshes = [];  // całe otoczenie (także szyby), do poprawek przy wczytaniu
   const statics = [];   // tylko otoczenie zatrzymuje pociski; postacie z nagrania nie są celem
-  const DETAL_RIG = /^(M_Sztygard_pants|M_Senior_belt|M_sock)$/, DETAL_KOSC = /^(M_print_red|M_\w+_lens2|M_\w+_frame2|M_M_Marek_cord|M_M_Marek_panel|M_L_Lukasz_hat)$/;
+  const DETAL_RIG = /^(M_Senior_belt)$/;   // skarpety i stare spodnie Sztygara z oryginału usunięte (wystawały z manekina)
+  const DETAL_KOSC = /^(M_print_red|M_\w+_lens2|M_\w+_frame2|M_L_Lukasz_hat)$/;
   const origOczy = [], detale = [];
   const skeletons = S.chars.map(c => {
     const bones = Array.from({ length: c.bones }, () => { const b = new THREE.Bone(); scene.add(b); return b; });
@@ -93,9 +96,12 @@ async function main() {
           for (let i = 0; i < P.length; i += 3) { const o = P[i] > 0 ? e.L : e.R; o[0] += P[i]; o[1] += P[i + 1]; o[2] += P[i + 2]; o[3]++; }
           continue;
         }
+        if (/^M_J_Janek_(lens2|frame2)$/.test(nm)) continue;     // Janek bez okularów na czole
         if (DETAL_KOSC.test(nm)) {
           g.setAttribute('position', new THREE.BufferAttribute(view(Float32Array, m.p).slice(), 3));
-          detale.push({ mesh: new THREE.Mesh(g, mats[m.mat]), char: m.char, kosc: view(Uint8Array, m.si)[0] });
+          let mat = mats[m.mat];
+          if (nm === 'M_L_Lukasz_lens2') { mat = mat.clone(); mat.transparent = true; mat.opacity = .45; mat.depthWrite = false; }   // szkła Łukasza lekko przezroczyste
+          detale.push({ mesh: new THREE.Mesh(g, mat), char: m.char, kosc: view(Uint8Array, m.si)[0], nm });
           continue;
         }
         if (!DETAL_RIG.test(nm)) continue;
@@ -119,6 +125,19 @@ async function main() {
     scene.add(mesh);
   }
 
+  // ---- pod oknem w szczycie z tarasem: jasny krzew sceny (M_flowerbush) wyglądał w nocy jak głaz; usunięty,
+  // w tym miejscu gęste krzewy z kwiatkami z okolica.js (Janek 7.12.2026)
+  for (const m of envMeshes) {
+    if (m.name !== 'M_flowerbush') continue;
+    const P = m.geometry.attributes.position.array, I = m.geometry.index.array; let n = 0;
+    for (let i = 0; i < I.length; i += 3) {
+      let x = 0, y = 0; for (let k = 0; k < 3; k++) { x += P[I[i + k] * 3]; y -= P[I[i + k] * 3 + 2]; }
+      x /= 3; y /= 3;
+      if (x > 11.4 && x < 13.8 && y > 6.2 && y < 10.4) { I[i] = I[i + 1] = I[i + 2] = 0; n++; }
+    }
+    if (n) m.geometry.index.needsUpdate = true;
+  }
+
   // ---- światła (noc; wartości dobrane pod przeglądarkę)
   scene.add(new THREE.HemisphereLight(0x8fa4d8, 0x2a2f22, 0.75));
   const moon = new THREE.DirectionalLight(0xbfd1ff, 0.9);
@@ -130,7 +149,7 @@ async function main() {
   renderer.shadowMap.enabled = true;
   for (const l of S.lights) {
     if (l.type === 'SUN' || l.name === 'Fill') continue;
-    const p = new THREE.PointLight(0xffffff, l.energy * (l.type === 'AREA' ? 0.22 : 0.18), 16, 1.7);
+    const p = new THREE.PointLight(0xffffff, l.energy * (l.type === 'AREA' ? 0.22 : 0.18) * (l.name === 'WindowGlow' || l.name === 'GableGlow' ? 0.5 : 1), 16, 1.7);
     p.color.setRGB(...l.color); p.position.set(...l.pos);
     if (l.type === 'AREA') p.position.z += 0.35;   // przed ścianą, nie w niej
     scene.add(p);
@@ -185,16 +204,16 @@ async function main() {
   const AKTOR = {
     Sztygard: { tusza: .45, skora: '#d4ac90', oczy: '#8e97a2', zarost: 'kilkudniowy', wlosy: { styl: 'lysiejace', kolor: '#cdcdca' },
       twarz: { szer: 1.04, dl: 1.06, zuchwa: 1.1, nos: 1.25, policzki: .6, brwi: .7, uszy: 1.15, odst: .4 },     // spodnie opuszczone: zostają z oryginału (na łydkach)
-      ubrania: { koszulka: { on: true, kolor: '#e1e1da' }, spodnie: { on: true, typ: 'majtki', kolor: '#e3e3e4' }, buty: { on: true, kolor: '#0065ba' } } },
+      ubrania: { koszulka: { on: true, kolor: '#e1e1da' }, spodnie: { on: true, typ: 'majtki', kolor: '#e3e3e4' }, buty: { on: false, kolor: '#0065ba' } } },   // sandały i opuszczone spodnie: niżej
     Senior: { tusza: .6, skora: '#d4b397', oczy: '#6a7480', wlosy: { styl: 'krotkie', kolor: '#c0c0c0' },
       twarz: { szer: 1.06, dl: 1.02, zuchwa: .95, nos: 1.3, policzki: .3, broda: .3, uszy: 1.2, odst: .5 },
-      ubrania: { koszulka: { on: true, kolor: '#977345' }, spodnie: { on: true, kolor: '#818186' }, buty: { on: true, kolor: '#7c5930' }, czapka: { on: true, kolor: '#40382e' } } },
-    J_Janek: { tusza: .2, skora: '#e2c2af', oczy: '#7c654b', wlosy: { styl: 'krotkie', kolor: '#614b38' },
+      ubrania: { koszulka: { on: true, kolor: '#977345' }, spodnie: { on: true, kolor: '#818186' }, buty: { on: true, kolor: '#7c5930' } } },
+    J_Janek: { tusza: .2, skora: '#e2c2af', oczy: '#7c654b', zarost: 'kozia', zarostKolor: '#111111', wlosy: { styl: 'krotkie', kolor: '#614b38' },
       twarz: { szer: .96, dl: 1.04, zuchwa: 1, nos: 1.05, policzki: .5, broda: .55, uszy: 1, odst: .3 },
       ubrania: { koszulka: { on: true, kolor: '#e3e3e2' }, spodnie: { on: true, typ: 'krotkie', kolor: '#ffffff', mapa: 'data/tex/M_J_Janek_pants_img.png' }, buty: { on: true, kolor: '#b8b8bd' } } },
     M_Marek: { tusza: .35, skora: '#e2c2af', oczy: '#768e97', zarost: 'kilkudniowy', wlosy: { styl: 'krotkie', kolor: '#8e7355' },
       twarz: { szer: 1.02, dl: 1, zuchwa: 1.15, nos: .95, policzki: .55, broda: .6, brwi: .6 },
-      ubrania: { koszulka: { on: true, kolor: '#e3c700' }, kurtka: { on: true, kolor: '#9a9670' }, spodnie: { on: true, kolor: '#8b907c' }, buty: { on: true, kolor: '#616165' }, czapka: { on: true, kolor: '#0d0d0f' } } },
+      ubrania: { koszulka: { on: true, kolor: '#e3c700', rekawy: 'dlugie', kaptur: true, sznurki: '#0b0b0c' }, spodnie: { on: true, kolor: '#141416' }, buty: { on: true, kolor: '#616165' } } },   // żółta bluza z kapturem, czarne spodnie
     L_Lukasz: { tusza: .25, skora: '#e1bfac', oczy: '#818e81', wlosy: { styl: 'krotkie', kolor: '#93734b' },
       twarz: { szer: .98, dl: 1.08, zuchwa: .9, nos: 1.1, policzki: .4, broda: .45, uszy: 1.05, odst: .2 },
       ubrania: { koszulka: { on: true, kolor: '#ffffff', mapa: 'data/tex/M_L_Lukasz_shirt_img.png' }, spodnie: { on: true, typ: 'krotkie', kolor: '#5d5d61' }, buty: { on: true, kolor: '#73737c' } } },
@@ -211,8 +230,43 @@ async function main() {
     // pozycje spoczynkowe kości manekina (świat), zanim ruszy animacja
     model.root.updateMatrixWorld(true);
     const spocz = n => model.kosci[n].getWorldPosition(new THREE.Vector3());
-    return { model, start: true, spocz: { head: spocz('head'), chest: spocz('chest'), neck: spocz('neck') } };
+    return { model, opis, nazwa: c.name, start: true, spocz: { head: spocz('head'), chest: spocz('chest'), neck: spocz('neck') } };
   });
+  // ---- Sztygar: sandały zamiast butów i opuszczone spodnie zebrane na łydkach, połączone między kolanami
+  for (const a of aktorzy) {
+    if (a.nazwa !== 'Sztygard') continue;
+    const def = a.model.def, H = def.H, w = def.wym, K = a.model.kosci;
+    const mSan = new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: .8 });
+    const mSp = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(.324, .315, .279), roughness: .9, side: THREE.DoubleSide });
+    for (const L of ['L', 'R']) {
+      const f = K[`foot.${L}`], fy = -w.anH + .015 * H;
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(.066 * H, .011 * H, .166 * H), mSan); pod.position.set(0, -w.anH - .0045 * H, .037 * H);
+      const pas = (z, r) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, .0035 * H, 6, 14, Math.PI), mSan); m.scale.set(.032 * H / r, .0195 * H / r, 1.4); m.position.set(0, fy - .004 * H, z); return m; };
+      const pieta = new THREE.Mesh(new THREE.TorusGeometry(.022 * H, .003 * H, 6, 14, Math.PI), mSan); pieta.rotation.x = -Math.PI / 2; pieta.scale.set(1.25, 1, 1); pieta.position.set(0, fy + .004 * H, -.015 * H);
+      for (const m of [pod, pas(.07 * H, .022 * H), pas(.025 * H, .024 * H), pieta]) { m.castShadow = true; f.add(m); }
+      // nogawka zsunięta na łydkę: rura z fałdami od kolana do kostki
+      const pts = [], N = 26, L0 = .03 * H, L1 = -w.shL + .03 * H;
+      for (let i = 0; i <= N; i++) { const u = i / N, y = L0 + (L1 - L0) * u, r = w.rs0 + (w.rs1 - w.rs0) * u + .013 * H + .005 * H * Math.abs(Math.sin(u * Math.PI * 6)) + .006 * H * u * u; pts.push(new THREE.Vector2(r, y)); }
+      const ng = new THREE.Mesh(new THREE.LatheGeometry(pts.reverse(), 20), mSp); ng.castShadow = true; K[`shin.${L}`].add(ng);
+    }
+    // pas spodni rozciągnięty między kolanami: przód i tył, przeliczane co klatkę
+    const NC = 12, geo = new THREE.BufferGeometry(), pos = new Float32Array(2 * 3 * (NC + 1) * 3), idx = [];
+    for (let s = 0; s < 2; s++) for (let r = 0; r < 2; r++) for (let c = 0; c < NC; c++) { const a0 = (s * 3 + r) * (NC + 1) + c, b0 = a0 + NC + 1; idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, mSp); mesh.frustumCulled = false; mesh.castShadow = true; scene.add(mesh);
+    const v = new THREE.Vector3(), fwd = new THREE.Vector3(), A = [], B = [];
+    a.spodnie = () => {
+      fwd.set(0, 0, 1).transformDirection(K.hips.matrixWorld);
+      for (const [L, T] of [['L', A], ['R', B]]) [.02, -.07, -.15].forEach((y, r) => { T[r] = (T[r] || new THREE.Vector3()).set(0, y * H, 0).applyMatrix4(K[`shin.${L}`].matrixWorld); });
+      let i = 0;
+      for (const s of [1, -1]) for (let r = 0; r < 3; r++) for (let c = 0; c <= NC; c++) {
+        const u = c / NC, sag = (.035 + .03 * r) * H * 4 * u * (1 - u);
+        v.lerpVectors(A[r], B[r], u).addScaledVector(fwd, s * (.03 * H * (1 - .3 * r))); v.y -= sag;
+        pos[i++] = v.x; pos[i++] = v.y; pos[i++] = v.z;
+      }
+      geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+    };
+  }
   // szczegóły z oryginału przeniesione na manekina: na kości głowy (wg oczu) albo na przód koszulki (wg szyi)
   for (const d of detale) {
     const a = aktorzy[d.char]; if (!a) continue;
@@ -221,7 +275,8 @@ async function main() {
       const o = origOczy[d.char], oL = o.L.map(v => v / o.L[3]), oR = o.R.map(v => v / o.R[3]);
       const oc = [0, 1, 2].map(i => (oL[i] + oR[i]) / 2), [n0, n1] = mod.glowa.userData.oczy, h = a.spocz.head;
       const nc = [0, 1, 2].map(i => (n0[i] + n1[i]) / 2 + h.getComponent(i)), sk = Math.abs(n0[0] - n1[0]) / Math.abs(oL[0] - oR[0]);
-      for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) P[i + k] = nc[k] + (P[i + k] - oc[k]) * sk - h.getComponent(k);
+      const big = /^M_L_Lukasz_(lens2|frame2)$/.test(d.nm) ? 1.3 : 1;      // okulary Łukasza większe
+      for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) P[i + k] = nc[k] + (P[i + k] - oc[k]) * sk * big + (k === 2 && big > 1 ? .006 : 0) - h.getComponent(k);
       mod.kosci.head.add(d.mesh);
     } else {
       // przód koszulki manekina na danej wysokości (spoczynek): najdalszy do przodu punkt środka tułowia
@@ -240,13 +295,85 @@ async function main() {
     d.mesh.geometry.attributes.position.needsUpdate = true; d.mesh.geometry.computeBoundingSphere(); d.mesh.castShadow = true;
   }
   const qInv = new THREE.Quaternion(), hipV = new THREE.Vector3();
-  function pozaAktorow(dt) {
+
+  // ---- po podniesieniu Sztygara (7:04,5–7:07,5): 5 s później Łukasz puszcza i Sztygar stoi sam; przy „ja tam nie idę”
+  // wskazuje okno mieszkania na dole, potem idzie powoli do prawych drzwi (parter). Senior wchodzi pierwszy, reszta idzie za nimi.
+  // Ruch liczony z czasu nagrania (działa przewijanie). Czasy w sekundach nagrania.
+  const SCENA = { sam: 429.5, wskaz: 431, wskazK: 434.8, przejscie: 1.2 };       // 5 s po początku podnoszenia (7:04,5); 7:11 „ja tam nie idę, tam nie chodzę” (Janek)
+  const OKNO = new THREE.Vector3(9.55, 2.1 + LIFT, -6.5);                                 // okno przy rogu, parter (three: z = −y Blendera)
+  const TRASY = {      // t0: start [s], v: prędkość [m/s], pkt: punkty (x, y Blendera) po miejscu z chwili SCENA.sam; 8:20 wchodzą po schodach (Janek)
+    Senior: { t0: 492, v: .85, pkt: [[7.6, 5.0], [7.15, 6.6], [7.1, 8.9], [7.1, 9.45], [7.6, 10.4], [7.9, 11.3]] },
+    Sztygard: { t0: 488.5, v: .42, pkt: [[7.4, 5.0], [7.0, 6.6], [7.0, 8.9], [7.0, 9.45], [7.2, 10.1]], chwiej: true },
+    L_Lukasz: { t0: 490, v: .42, pkt: [[7.8, 4.7], [7.1, 6.3], [7.0, 8.0]] },
+    J_Janek: { t0: 491, v: .45, pkt: [[8.3, 5.0], [7.75, 6.1], [7.55, 6.85]] },
+    M_Marek: { t0: 491.5, v: .5, pkt: [[8.6, 4.5], [6.6, 5.8], [6.35, 6.7]] },
+  };
+  const sm = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+  {   // miejsce i kierunek każdej postaci w chwili SCENA.sam (z nagranej animacji), z tego trasy
+    const f = Math.round(SCENA.sam * S.anim.fps), q = new THREE.Quaternion(), p = new THREE.Vector3();
+    aktorzy.forEach((a, c) => {
+      const tr = TRASY[a.nazwa]; if (!tr) return;
+      const u = (f * nBones + skeletons[c].base + 1) * 7;
+      q.set(A[u + 3], A[u + 4], A[u + 5], A[u + 6]).normalize();
+      p.set(0, .95, 0).applyQuaternion(q).add(new THREE.Vector3(A[u], A[u + 1], A[u + 2]).divideScalar(1000));
+      const fw = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      const pts = [new THREE.Vector2(p.x, p.z), ...tr.pkt.map(([x, y]) => new THREE.Vector2(x, -y))], d = [0];
+      for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + pts[i].distanceTo(pts[i - 1]));
+      a.trasa = { ...tr, pts, d, len: d[d.length - 1], yaw0: Math.atan2(fw.x, fw.z) };
+    });
+  }
+  const naTrasie = (tr, x) => {
+    x = Math.min(Math.max(x, 0), tr.len); let i = 1; while (i < tr.d.length - 1 && tr.d[i] < x) i++;
+    const u = (x - tr.d[i - 1]) / (tr.d[i] - tr.d[i - 1] || 1); return tr.pts[i - 1].clone().lerp(tr.pts[i], u);
+  };
+  const katMix = (a, b, u) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return a + d * u; };
+  const qYaw = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), vA = new THREE.Vector3(), qA = new THREE.Quaternion(), DOL = new THREE.Vector3(0, -1, 0);
+  function pozaScena(a, t) {
+    const tr = a.trasa, k = a.model.kosci, def = a.model.def;
+    const x = (t - tr.t0) * tr.v, dist = Math.min(Math.max(x, 0), tr.len);
+    const am = x <= 0 || x >= tr.len ? 0 : Math.min(1, x / (tr.v * .6), (tr.len - x) / (tr.v * .6));   // siła kroku (rozpędzanie i hamowanie)
+    const st = POST.poza('stoi', t, a.opis, def), id = POST.poza('idzie', dist / .9, a.opis, def), P = {};
+    for (const n of new Set([...Object.keys(st.P), ...Object.keys(id.P)])) { const s0 = st.P[n] || [0, 0, 0], s1 = id.P[n] || [0, 0, 0]; P[n] = s0.map((v, i) => v + (s1[i] - v) * am); }
+    let hipsY = st.hipsY + (id.hipsY - st.hipsY) * am;
+    const p = naTrasie(tr, dist), dir = naTrasie(tr, dist + .3).sub(naTrasie(tr, dist - .3));
+    const yawT = dir.lengthSq() > 1e-6 ? Math.atan2(dir.x, dir.y) : tr.yaw0;
+    let yaw = katMix(tr.yaw0, yawT, sm(tr.t0 - .3, tr.t0 + .9, t));
+    if (tr.chwiej) {          // pijany: pochylony, kołysze się na boki
+      const sw = Math.sin(t * 1.3) * .5 + Math.sin(dist * 3.1) * am;
+      P.spine = [(P.spine?.[0] || 0) + .14, 0, .05 * sw]; P.hips = [(P.hips?.[0] || 0), (P.hips?.[1] || 0), (P.hips?.[2] || 0) + .06 * sw];
+      p.x += Math.cos(yaw) * .06 * sw * am; p.y -= Math.sin(yaw) * .06 * sw * am; hipsY -= .015 * def.H;
+    }
+    POST.ustawPoze(k, P);
+    k.hips.quaternion.premultiply(qYaw.setFromAxisAngle(Y, yaw));
+    k.hips.position.set(p.x, (ground(p.x, p.y, 0) ?? 0) + hipsY, p.y);
+    // „ja tam nie idę”: prawa ręka wskazuje okno na dole, głowa patrzy w tę stronę
+    if (a.nazwa === 'Sztygard') {
+      const pw = sm(SCENA.wskaz - .4, SCENA.wskaz + .3, t) * (1 - sm(SCENA.wskazK - .3, SCENA.wskazK + .4, t));
+      if (pw > 0) {
+        const wy = Math.atan2(OKNO.x - p.x, OKNO.z - p.y); let dy = katMix(0, wy - yaw, 1);
+        k.neck.rotation.y += Math.max(-.6, Math.min(.6, dy * .5)) * pw; k.head.rotation.y += Math.max(-.5, Math.min(.5, dy * .4)) * pw;
+        a.model.root.updateMatrixWorld(true);
+        const ua = k['upper_arm.R'], sh = ua.getWorldPosition(vA.set(0, 0, 0)), want = OKNO.clone().sub(sh).normalize();
+        ua.parent.getWorldQuaternion(qA); qA.invert().multiply(new THREE.Quaternion().setFromUnitVectors(DOL, want));
+        ua.quaternion.slerp(qA, pw); k['forearm.R'].quaternion.slerp(qA.identity(), pw); k['hand.R'].quaternion.slerp(qA, pw * .7);
+      }
+    }
+  }
+  const qB = Object.fromEntries(NAZWY.map(n => [n, new THREE.Quaternion()])), hB = new THREE.Vector3();
+  function pozaAktorow(dt, t = 0) {
+    const ws = sm(SCENA.sam, SCENA.sam + SCENA.przejscie, t);
     aktorzy.forEach((a, c) => {
       const sk = skeletons[c], k = a.model.kosci, Q = n => sk.bones[NAZWY.indexOf(n) + 1].quaternion;
       hipV.set(0, 0.95, 0).applyQuaternion(Q('hips')).add(sk.bones[1].position);
       k.hips.position.copy(hipV); k.hips.quaternion.copy(Q('hips'));
       for (const n of NAZWY.slice(1)) k[n].quaternion.copy(qInv.copy(Q(RODZIC[n])).invert().multiply(Q(n)));
+      if (ws > 0 && a.trasa) {    // przejście z nagranej animacji w scenę po podniesieniu
+        hB.copy(k.hips.position); for (const n of NAZWY) qB[n].copy(k[n].quaternion);
+        pozaScena(a, t);
+        if (ws < 1) { k.hips.position.lerpVectors(hB, k.hips.position, ws); for (const n of NAZWY) k[n].quaternion.slerpQuaternions(qB[n], k[n].quaternion.clone(), ws); }
+      }
       a.model.root.updateMatrixWorld(true);
+      if (a.spodnie) a.spodnie();
       for (const pl of a.model.plachty) {
         if (a.start || dt > 0.2) POST.startPlachty(pl, a.model);
         else { POST.krokPlachty(pl, a.model, dt / 2); POST.krokPlachty(pl, a.model, dt / 2); }
@@ -324,12 +451,49 @@ async function main() {
     for (const [ix, iy] of freeRect(x0, x1, y0, y1)) { const j = (iy + rows) * W.w + ix + cols; if (j >= 0 && j < grid.length) grid[j] = -32768; }
   }
   { const away = (x, y, d) => { const vx = x - 12.7, vy = y - 12.5, L = Math.hypot(vx, vy); return [vx / L * d, vy / L * d]; };
-    moveScene(/^M_(concrete|mossconc)$/, [14.6, 16.8, 10.4, 12.4, -1, 1], ...away(15.7, 11.35, 1.5));                   // studnia
-    moveScene(/^M_(board_paper|metal|wood|door_brown)$/, [18.3, 19.9, 6.1, 6.9, -1, 2.6], ...away(19.05, 6.5, 2));      // tablica
-    moveScene(/^M_bark$/, [18.4, 20.6, 9.6, 11.6, -1, 6], ...away(19.5, 10.5, 2));                                       // drzewo: pień
-    moveScene(/^M_hedge2$/, [15.2, 23.6, 7.5, 15.5, 2.3, 9], ...away(19.5, 10.5, 2));                                    //        korona
-    moveScene(/^M_(bark|spruce)$/, [14.6, 19.8, 22.8, 28.3, -1, 13], 4.5, 0);                                         // świerk z miejsca na plac zabaw
+    // Janek 7.12.2026: studnia (razem z zaroślami wokół niej), drzewo i tablica jeszcze o metr dalej od tarasu
+    moveScene(/^M_(concrete|mossconc)$/, [14.6, 16.8, 10.4, 12.4, -1, 1], ...away(15.7, 11.35, 2.5));                   // studnia
+    moveScene(/^M_grass$/, [14.6, 16.8, 10.4, 12.4, -1, 1], ...away(15.7, 11.35, 2.5));                                 // zarośla wokół studni
+    moveScene(/^M_(board_paper|metal|wood|door_brown)$/, [18.3, 19.9, 6.1, 6.9, -1, 2.6], ...away(19.05, 6.5, 3));      // tablica
+    moveScene(/^M_bark$/, [18.4, 20.6, 9.6, 11.6, -1, 6], ...away(19.5, 10.5, 3));                                       // drzewo: pień
+    moveScene(/^M_hedge2$/, [15.2, 23.6, 7.5, 15.5, 2.3, 9], ...away(19.5, 10.5, 3));                                    //        korona
     moveScene(/^M_(swingmetal|carblack|slideblue|metal|wood|door_brown)$/, [15.8, 20.0, 14.7, 19.4, -1, 4], 0, 8.5);     // plac zabaw
+  }
+  // 1b') Janek 7.12.2026: świerki sceny za domem stały na drogach, przy komórkach i na placu zabaw: usunięte (pnie i korony),
+  //      ich komórki siatki chodzenia odblokowane. W miejscu lewego świerka (od strony komórek) drewniany stół z ławkami.
+  {
+    for (const mesh of envMeshes) {
+      if (!/^M_(bark|spruce)$/.test(mesh.name)) continue;
+      const g = mesh.geometry, P = g.attributes.position.array, I = g.index.array, keep = [];
+      for (let t = 0; t < I.length; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+        const x = (P[a] + P[b] + P[c]) / 3, y = -(P[a + 2] + P[b + 2] + P[c + 2]) / 3;
+        if (x > -5 && x < 30 && y > (mesh.name === 'M_spruce' ? 11.3 : 12.5) && y < 30) continue;
+        keep.push(I[t], I[t + 1], I[t + 2]);
+      }
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1)); g.computeBoundingSphere();
+    }
+    for (const [x, y] of [[23.5, 18], [26.5, 14], [25.5, 22], [-2, 21], [4, 23], [13.5, 24], [17.5, 26]]) freeRect(x - 0.7, x + 0.7, y - 0.7, y + 0.7);
+    // stół piknikowy z ławkami (blat wzdłuż y) i osobna ławka przodem do placu zabaw
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.85 }), woodD = new THREE.MeshStandardMaterial({ color: 0x5e4128, roughness: 0.9 });
+    const gb = (x, y) => g0(x, -y) ?? 0;
+    const bx = (x0, x1, h0, h1, y0, y1, m = wood) => {
+      const o = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), m), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      o.position.set(cx, gb(cx, cy) + (h0 + h1) / 2, -cy); o.castShadow = o.receiveShadow = true; scene.add(o); statics.push(o); return o;
+    };
+    const blockR = (x0, x1, y0, y1) => { for (let x = x0; x <= x1; x += W.cell / 2) for (let y = y0; y <= y1; y += W.cell / 2) { const [ix, iy] = cellOf(x, y); if (ix >= 0 && iy >= 0 && ix < W.w && iy < W.h) grid[iy * W.w + ix] = -32768; } };
+    { const X = 13.6, Y = 24.6;
+      for (let i = 0; i < 5; i++) bx(X - 0.4 + i * 0.16 + 0.005, X - 0.4 + (i + 1) * 0.16 - 0.005, 0.72, 0.76, Y - 0.95, Y + 0.95);   // blat z desek
+      for (const s of [-1, 1]) {
+        bx(X + s * 0.65 - 0.14, X + s * 0.65 + 0.14, 0.42, 0.46, Y - 0.95, Y + 0.95);                                  // ławki
+        for (const dy of [-0.7, 0.7]) { bx(X + s * 0.65 - 0.03, X + s * 0.65 + 0.03, 0, 0.42, Y + dy - 0.03, Y + dy + 0.03, woodD); bx(X + s * 0.3 - 0.03, X + s * 0.3 + 0.03, 0, 0.72, Y + dy - 0.03, Y + dy + 0.03, woodD); }
+      }
+      for (const dy of [-0.7, 0.7]) bx(X - 0.8, X + 0.8, 0.36, 0.42, Y + dy - 0.03, Y + dy + 0.03, woodD);        // poprzeczki nóg
+      blockR(X - 0.8, X + 0.8, Y - 0.95, Y + 0.95); }
+    { const X = 14.9, Y = 27.6;                                                                                          // ławka z oparciem
+      bx(X - 0.2, X + 0.2, 0.42, 0.46, Y - 0.8, Y + 0.8); bx(X - 0.24, X - 0.2, 0.46, 0.9, Y - 0.8, Y + 0.8);
+      for (const dy of [-0.65, 0.65]) bx(X - 0.18, X + 0.18, 0, 0.42, Y + dy - 0.03, Y + dy + 0.03, woodD);
+      blockR(X - 0.25, X + 0.2, Y - 0.8, Y + 0.8); }
   }
 
   // 1c) Schodki do wejścia: bez poręczy, ganek i stopnie dostępne
@@ -531,6 +695,77 @@ async function main() {
     grid[i] = -32768;
   }
   // drzwi: otwarte = podłoga w przejściu, zamknięte = zamknięta komórka (na swoim poziomie siatki)
+  // 5b) Budynek na podmurówce (Janek 7.12.2026): cały bliźniak (z gankiem, balkonem sąsiadów i tarasem) podniesiony o LIFT = 0,5 m,
+  //     pod nim podmurówka z jasnoszarych płytek; dawny ciemny pas płytek na szczycie jest teraz tynkiem. Pod tarasem podest
+  //     z płytek (wys. 0,5 m) ze schodkiem, taras oparty tylko na 4 słupkach w rogach. Przed wejściami po trzy nowe stopnie.
+  {
+    const inB = (x, y) => x > -6.7 && x < 14.6 && y > 5.0 && y < 17.3;
+    const skip = /^M_(grass|gravel|hedge2?|flowerbush|concrete|mossconc|water|farforest|moon|moonpath|bark|spruce|larch|board_paper|swingmetal|slideblue)$/;
+    const midPost = y => (y > 11.5 && y < 11.9) || (y > 13.1 && y < 13.5) || (y > 14.9 && y < 15.3);
+    for (const m of envMeshes) {
+      if (skip.test(m.name)) continue;
+      const g = m.geometry, P = g.attributes.position.array, I = g.index.array, keep = [], vs = new Set();
+      let cut = 0;
+      for (let t = 0; t < I.length; t += 3) {
+        const ids = [I[t], I[t + 1], I[t + 2]];
+        let all = true, hmin = 1e9, hmax = -1e9, xmin = 1e9, xmax = -1e9, cy = 0;
+        for (const v of ids) { const x = P[v * 3], h = P[v * 3 + 1], y = -P[v * 3 + 2]; if (!inB(x, y)) all = false; hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); xmin = Math.min(xmin, x); xmax = Math.max(xmax, x); cy += y / 3; }
+        if (all) {
+          // środkowe słupki tarasu (zewnętrzna krawędź) i ich stopy: znikają
+          if (/^M_(door_brown|found)$/.test(m.name) && xmin > 14.05 && xmax < 14.5 && midPost(cy) && hmin < 2.85) { cut++; continue; }
+          // kamienie i stopy na gruncie poza obrysem domu zostają na ziemi (poza stopami słupków w rogach tarasu)
+          const ground = m.name === 'M_found' && hmax < 0.45 && (xmin > 11.6 || cy > 16.56 || cy < 6.45) && !(xmin > 14.05 && cy > 10 && cy < 16.8);
+          if (!ground) for (const v of ids) vs.add(v);
+        }
+        keep.push(...ids);
+      }
+      if (cut) g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1));
+      if (!vs.size) continue;
+      for (const v of vs) {
+        const h = P[v * 3 + 1];
+        P[v * 3 + 1] += m.name === 'M_ivy' ? LIFT * Math.min(1, Math.max(0, (h + 0.2) / 0.9)) : LIFT;   // bluszcz rośnie z ziemi
+      }
+      g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); g.computeBoundingBox();
+    }
+    // dawny ciemny pas płytek na szczycie: tynk jak ściana (podmurówka jest teraz niżej)
+    { const tile = envMeshes.find(m => m.name === 'M_tile_grey'), cream = envMeshes.find(m => m.name === 'M_cream'); if (tile && cream) tile.material = cream.material; }
+    // światła sceny w domu i we wnęce (lampa nad wejściem, światło okna)
+    for (const o of [...scene.children]) if (o.isLight && !o.isDirectionalLight && !mieszkanie.lights.includes(o) && inB(o.position.x, -o.position.z)) o.position.y += LIFT;
+    // podmurówka i podest pod tarasem: jasnoszare płytki 25 × 25 cm
+    const tileTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+      x.fillStyle = '#77797b'; x.fillRect(0, 0, 64, 64);
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) { const v = 168 + Math.random() * 18 | 0; x.fillStyle = `rgb(${v},${v + 1},${v + 3})`; x.fillRect(i * 32 + 1, j * 32 + 1, 30, 30); }
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t; })();
+    const plinthBox = (x0, x1, y0, y1, h0, h1) => {
+      const geo = new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), uv = geo.attributes.uv, n = geo.attributes.normal;
+      for (let i = 0; i < uv.count; i++) {   // płytki 0,5 m na teksturę (2 × 2 płytki), bez rozciągania na długich ścianach
+        const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), w = ay > 0.5 ? x1 - x0 : ax > 0.5 ? y1 - y0 : x1 - x0, hh = ay > 0.5 ? y1 - y0 : h1 - h0;
+        uv.setXY(i, uv.getX(i) * w / 0.5, uv.getY(i) * hh / 0.5);
+      }
+      const mat = new THREE.MeshStandardMaterial({ map: tileTex.clone(), roughness: 0.75 }); mat.map.needsUpdate = true;
+      const o = new THREE.Mesh(geo, mat); o.position.set((x0 + x1) / 2, (h0 + h1) / 2, -(y0 + y1) / 2); o.castShadow = o.receiveShadow = true; scene.add(o); statics.push(o); return o;
+    };
+    const TERR = [11.55, 14.45, 10.05, 16.75];
+    plinthBox(-6.1, 11.6, 6.45, 16.6, -0.1, LIFT + 0.01);                       // pod domem
+    plinthBox(-1.66, 4.97, 5.15, 6.5, -0.1, LIFT + 0.01);                       // pod balkonem sąsiadów i jego schodami
+    plinthBox(TERR[0], TERR[1], TERR[2], TERR[3], -0.1, LIFT);                   // podest pod tarasem
+    plinthBox(TERR[1], TERR[1] + 0.32, 12.2, 14.4, -0.1, LIFT / 2);              // stopień na podest (naprzeciw drzwi)
+    const STEPS = [0.2, 0.4, 0.6];                                               // nowe stopnie przed wnęką wejścia i przed schodami sąsiadów
+    STEPS.forEach((h, k) => { plinthBox(5.15, 7.55, 5.55 + k * 0.3, 5.85 + k * 0.3, -0.1, h); plinthBox(-2.56 + k * 0.3, -2.26 + k * 0.3, 5.2, 6.0, -0.1, h); });
+    // dwa nowe słupki tarasu przy ścianie (w rogach), jak dwa zewnętrzne
+    { const postM = envMeshes.find(m => m.name === 'M_door_brown')?.material ?? new THREE.MeshStandardMaterial({ color: 0x4a2a1a });
+      for (const y of [10.2, 16.6]) { const o = new THREE.Mesh(new THREE.BoxGeometry(0.2, 3.0, 0.2), postM); o.position.set(11.72, LIFT + 1.5, -y); o.castShadow = true; scene.add(o); statics.push(o); } }
+    // siatka chodzenia: dom (dolny poziom) i poddasze z tarasem (górny) o LIFT w górę; drzwi mieszkania mają już podniesione podłogi
+    const up = Math.round(LIFT * 1000);
+    for (let x = -6.1 + W.cell / 2; x < 11.6; x += W.cell) for (let y = 6.45 + W.cell / 2; y < 16.6; y += W.cell) { const i = cellIdx(x, y); if (grid[i] !== -32768) grid[i] += up; }
+    for (let x = -1.66 + W.cell / 2; x < 4.97; x += W.cell) for (let y = 5.15 + W.cell / 2; y < 6.45; y += W.cell) { const i = cellIdx(x, y); if (grid[i] !== -32768 && grid[i] > 100) grid[i] += up; }
+    for (let i = 0; i < grid2.length; i++) if (grid2[i] > -32767) grid2[i] += up;
+    const setR = (x0, x1, y0, y1, h) => cellSet(x0, x1 - 0.01, y0, y1 - 0.01, h === null ? -32768 : Math.round(h * 1000));
+    setR(TERR[0] + 0.05, TERR[1], TERR[2], TERR[3], LIFT);
+    setR(TERR[1], TERR[1] + 0.32, 12.2, 14.4, LIFT / 2);
+    STEPS.forEach((h, k) => { setR(5.15, 7.55, 5.55 + k * 0.3, 5.85 + k * 0.3, h); setR(-2.56 + k * 0.3, -2.26 + k * 0.3, 5.2, 6.0, h); });
+    for (const [x, y] of [[14.3, 10.2], [14.3, 16.6], [11.72, 10.2], [11.72, 16.6]]) setR(x - 0.15, x + 0.15, y - 0.15, y + 0.15, null);
+  }
   mieszkanie.doors.init((lvl, x, y, h) => { (lvl ? grid2 : grid)[cellIdx(x, y)] = h === null ? (lvl ? -32767 : -32768) : Math.round(h * 1000); });
   const EYE = 1.65, R = 0.18;
   // Szczyty niskich przeszkód (do 1,1 m nad gruntem), na które można wskoczyć. Liczone z geometrii przy wczytaniu.
@@ -830,7 +1065,7 @@ async function main() {
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = audio.currentTime;            // nagranie jest zegarem animacji
-    pose(t); pozaAktorow(dt);
+    pose(t); pozaAktorow(dt, t);
     if (sound) sound.position.copy(group);
     const nearCar = car.update(dt, carInput(), car.driving ? null : camera.position);
     if (car.driving) {        // widok zza kierownicy; mysz rozgląda się względem auta
@@ -850,7 +1085,7 @@ async function main() {
     // drzwi: animacja, postacie same otwierają zamknięte drzwi na swojej drodze, podpowiedź E
     mieszkanie.doors.update(dt);
     for (const n of fps.vehicle.npcs) {
-      if (!n.alive || !n.route) continue;
+      if (!n.alive || !n.route || n.kind === 'woman') continue;     // Basia nie otwiera drzwi sama
       const d = mieszkanie.doors.nearest(n.root.position.x, -n.root.position.z, n.root.position.y, 1.2);
       if (d && !d.open) mieszkanie.doors.toggle(d);
     }

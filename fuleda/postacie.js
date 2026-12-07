@@ -164,8 +164,11 @@ function generuj(s) {
     const [lx, , lz] = P[`thigh.${L}`], yEnd = koniec ?? LL - thL - shL + .018 * H, R = [];
     const ch = [{ b: 'hips' }, { b: `thigh.${L}`, y: LL, bw: .035 * H }, { b: `shin.${L}`, y: LL - thL, bw: .025 * H }];
     for (let y = LL + .045 * H; y >= yEnd - 1e-6; y -= st) { const x = xsL(L, y), r = Math.max(x.rx, x.rz) + off + .008 * H * smooth(LL - thL, yEnd, y); R.push({ y, cx: lx, cz: lz, rx: r, rz: r, w: wagi(ch, y, -1) }); }
-    return gladz(R);
+    gladz(R); for (const q of R) q.pos = posl(q.y) * 1.1;
+    return R;
   }
+  // pośladki: wysunięcie tyłu spodni wokół stawu biodrowego (szczyt tuż pod nim, niżej fałda)
+  const posl = y => .024 * H * (1 + .4 * t) * Math.exp(-(((y - (LL + .012 * H)) / (y < LL + .012 * H ? .038 * H : .06 * H)) ** 2));
   function miednica(off) {
     const R = [], y1 = LL - .4 * pL;
     for (let y = ySp + .006 * H; y > y1 + .03 * H; y -= st) { const x = xsT(y); R.push({ y, cx: 0, cz: x.cz, rx: x.rx + off, rz: x.rz + off, w: wagi(chT, y, 1), n: 2.3 }); }
@@ -173,6 +176,7 @@ function generuj(s) {
     // dół zaokrąglony jak miska, chowa się w nogawkach (bez płaskiego dna z krawędzią)
     const L0 = R[R.length - 1], yb = L0.y;
     for (let i = 1; i <= 8; i++) { const a = i / 8 * PI / 2, c = Math.cos(a) ** .9; R.push({ y: yb - .045 * H * Math.sin(a), cx: 0, cz: L0.cz * c, rx: Math.max(.004 * H, L0.rx * c), rz: Math.max(.004 * H, L0.rz * c), w: [['hips', 1]], n: 2 }); }
+    for (const q of R) { q.pos = posl(q.y); q.rowek = true; }
     return R;
   }
 
@@ -189,7 +193,10 @@ function generuj(s) {
   }
   if (U.koszulka.on) {
     const c = U.koszulka.kolor, mapa = U.koszulka.mapa; rury.push({ rings: tulow(LL + .55 * pL, o1, .004 * H), kolor: c, mapa, czesc: 'torso' });
-    both(L => { rury.push({ rings: rekaw(L, P[`upper_arm.${L}`][1] - .5 * uaL, o1 + .002 * H, .005 * H), kolor: c, mapa, czesc: 'arm' + L }); ukryjZ.add(`upper_arm.${L}`); });
+    // rekawy: 'dlugie' (bluza) do nadgarstka, domyślnie krótki rękaw
+    const dl = U.koszulka.rekawy === 'dlugie';
+    both(L => { rury.push({ rings: rekaw(L, dl ? P[`hand.${L}`][1] + .012 * H : P[`upper_arm.${L}`][1] - .5 * uaL, o1 + .002 * H, .005 * H), kolor: c, mapa, czesc: 'arm' + L });
+      (dl ? ['upper_arm', 'forearm'] : ['upper_arm']).forEach(x => { ukryjZ.add(`${x}.${L}`); if (dl) ukryj.add(`${x}.${L}`); }); });
     ['chest', 'spine'].forEach(x => { ukryj.add(x); ukryjZ.add(x); });
   }
   if (U.kurtka.on) {
@@ -251,7 +258,7 @@ function glowa(H, tw, o) {
     c = mix(c, [.25, .1, .1], gs(x, y, 0, -.5, .15, .012) * f * .8);
     c = mix(c, skin.map((v, j) => v * [1, .8, .78][j]), .35 * gs(ax, y, .45, -.12, .18, .14) * f);
     c = mix(c, skin.map(v => v * .8), .3 * gs(ax, y, er, .1, .14, .08) * f);
-    if (o.zarost !== 'brak') c = mix(c, hair.map(v => v * .9), .45 * Math.min(1, (smooth(-.12, -.35, y) * smooth(-.4, .2, z) + gs(x, y, 0, -.37, .2, .04) * f) * (1 - Math.min(1, mL * 1.5))));
+    if (o.zarost !== 'brak' && o.zarost !== 'kozia') c = mix(c, hair.map(v => v * .9), .45 * Math.min(1, (smooth(-.12, -.35, y) * smooth(-.4, .2, z) + gs(x, y, 0, -.37, .2, .04) * f) * (1 - Math.min(1, mL * 1.5))));
     col.set(c, i * 3);
   }
   // powłoki: włosy, broda, czapka
@@ -273,6 +280,11 @@ function glowa(H, tw, o) {
   if (o.zarost === 'broda') shell((x, y, z) => { const ax = Math.abs(x), f = smooth(.2, .7, z);
     const m = smooth(-.56, -.72, y) * smooth(-.5, .1, z) + smooth(.5, .75, ax) * smooth(.05, -.25, y) * smooth(-.4, -.1, z) * 0 + smooth(.55, .8, ax) * smooth(.1, -.2, y) * smooth(-.35, 0, z) + gs(x, y, 0, -.365, .19, .03) * f;
     return Math.min(1, m) * (1 - Math.min(1, usta(x, y) * 3)); }, .005 * H, o.wlosy.kolor, 'wlosy');
+  // kozia bródka (szpic) z wąsami: wąsy nad ustami, cienkie pasma w kącikach ust, broda zwęża się w szpic pod podbródkiem
+  if (o.zarost === 'kozia') shell((x, y, z) => { const ax = Math.abs(x), f = smooth(.2, .7, z);
+    const broda = smooth(.24, .1, ax) * smooth(-.6, -.7, y) * smooth(0, .3, z) * (1 + 1.8 * gs(x, y, 0, -.9, .09, .1));
+    const wasy = gs(x, y, 0, -.365, .2, .028) * f + .7 * gs(ax, y, .19, -.48, .03, .09) * f;
+    return Math.min(2.8, broda + wasy) * (1 - Math.min(1, usta(x, y) * 3)); }, .005 * H, o.zarostKolor || o.wlosy.kolor, 'wlosy');
   if (o.czapka.on) shell((x, y) => smooth(.2, .3, y), hairT + .008 * H, o.czapka.kolor, 'czapka');
   const near = (dx, dy, dz) => { const l = Math.hypot(dx, dy, dz); let bi = 0, bd = -2; for (let i = 0; i < n; i++) { const d = (uni[i * 3] * dx + uni[i * 3 + 1] * dy + uni[i * 3 + 2] * dz) / l; if (d > bd) { bd = d; bi = i; } } return [pos[bi * 3], pos[bi * 3 + 1], pos[bi * 3 + 2]]; };
   const re = .0068 * H * tw.oczyW, ez = Math.sqrt(1 - er * er - .13 * .13), bz = Math.sqrt(1 - er * er - .31 * .31);
@@ -399,7 +411,7 @@ function uchoGeo(H, sc, side) {
   g.computeVertexNormals(); return g;
 }
 function glowaMesh(def, s, mSk, opc = {}) {
-  const H = def.H, d = glowa(H, s.twarz, { skora: s.skora, wlosy: s.wlosy, zarost: s.zarost, czapka: s.ubrania.czapka, NR: opc.glowaNR, NC: opc.glowaNC }), grp = new THREE.Group(), c = new THREE.Color();
+  const H = def.H, d = glowa(H, s.twarz, { skora: s.skora, wlosy: s.wlosy, zarost: s.zarost, zarostKolor: s.zarostKolor, czapka: s.ubrania.czapka, NR: opc.glowaNR, NC: opc.glowaNC }), grp = new THREE.Group(), c = new THREE.Color();
   const lin = new Float32Array(d.col.length);
   for (let i = 0; i < d.col.length; i += 3) { c.setRGB(d.col[i], d.col[i + 1], d.col[i + 2], THREE.SRGBColorSpace); lin[i] = c.r; lin[i + 1] = c.g; lin[i + 2] = c.b; }
   const geo = (pos, nrm) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(d.uv, 2)); g.setIndex(d.idx); if (nrm) g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); else g.computeVertexNormals(); return g; };
@@ -433,7 +445,9 @@ function ruraGeo(r, bi) {
     for (let j = 0; j <= M; j++, v++) {
       const ph = phi0 + phiL * j / M, e = 2 / (q.n || 2), sn = Math.sin(ph), cs = Math.cos(ph); phi[v] = ph;
       const lx = Math.sign(sn) * Math.abs(sn) ** e * q.rx;
-      pos.set([q.cx + lx, q.y + (q.tx || 0) * lx, q.cz + Math.sign(cs) * Math.abs(cs) ** e * q.rz], v * 3); uv.set([j / M * 7, acc * 8], v * 2);
+      // pośladki: tył rury (cs < 0) wypchnięty do tyłu; q.pos = wysunięcie [m], q.rowek: rowek pośrodku (miednica)
+      const pz = q.pos && cs < 0 ? q.pos * (-cs) ** 1.4 * (q.rowek ? 1 - .8 * Math.exp(-((sn / .2) ** 2)) : 1) : 0;
+      pos.set([q.cx + lx, q.y + (q.tx || 0) * lx, q.cz + Math.sign(cs) * Math.abs(cs) ** e * q.rz - pz], v * 3); uv.set([j / M * 7, acc * 8], v * 2);
       w.forEach(([b, x], m) => { si[v * 4 + m] = bi[b]; sw[v * 4 + m] = x / tot; });
     }
   });
@@ -459,6 +473,16 @@ function zbuduj(def, s, opc = {}) {
   for (const q of def.sztywne) kosci[q.kosc].add(bryla(q, tkanina(q.kolor)));
   for (const L of ['L', 'R']) kosci[`hand.${L}`].add(dlon(def.H, def.k, L === 'L' ? 1 : -1, mSk));
   const glowaG = glowaMesh(def, s, mSk, opc); kosci.head.add(glowaG);
+  // bluza z kapturem: kaptur zdjęty, zwinięty z tyłu na karku; sznurki z przodu
+  const K = s.ubrania.koszulka;
+  if (K.on && K.kaptur) {
+    const H = def.H, w = def.wym, y = w.cL - .012 * H, mk = tkanina(K.kolor), R = w.neckR * 1.9;
+    const rol = new THREE.Mesh(new THREE.TorusGeometry(R, .017 * H, 8, 18, PI), mk); rol.rotation.x = -PI / 2 + .25; rol.scale.set(1.15, 1.25, 1); rol.position.set(0, y, -.004 * H);
+    const tyl = new THREE.Mesh(SPH, mk); tyl.scale.set(.06 * H, .045 * H, .03 * H); tyl.position.set(0, y - .03 * H, -R * 1.2 - .012 * H); tyl.rotation.x = .3;
+    for (const m of [rol, tyl]) { m.castShadow = true; kosci.chest.add(m); }
+    if (K.sznurki) { const ms = new THREE.MeshStandardMaterial({ color: K.sznurki, roughness: .7 });
+      for (const sx of [1, -1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(.0025 * H, .0025 * H, .13 * H, 5), ms); c.position.set(sx * .022 * H, y - .07 * H, w.cd / 2 + .012 * H); c.rotation.z = sx * .05; c.rotation.x = -.12; kosci.chest.add(c); } }
+  }
   for (const z of def.znaki) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(z.rozmiar * .8, z.rozmiar), new THREE.MeshStandardMaterial({ map: TAT, transparent: true, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2 }));
     m.position.set(...z.pos); kosci[z.kosc].add(m);
@@ -609,7 +633,7 @@ export const losujTwarz = () => Object.fromEntries(Object.entries(TW_ZAKRES).map
 export function losowyOpis() {
   return opis({ wzrost: Math.round(rnd(158, 194)), tusza: +rnd(0, .8).toFixed(2), konczyny: +rnd(.8, 1.25).toFixed(2), barki: +rnd(.85, 1.2).toFixed(2),
     biodra: +rnd(.85, 1.2).toFixed(2), nogi: +rnd(.94, 1.06).toFixed(2), garb: Math.random() < .2 ? +rnd(.2, .7).toFixed(2) : 0,
-    skora: pick(SKORY), oczy: pick(OCZY), twarz: losujTwarz(), zarost: pick(['brak', 'brak', 'kilkudniowy', 'broda']),
+    skora: pick(SKORY), oczy: pick(OCZY), twarz: losujTwarz(), zarost: pick(['brak', 'brak', 'kilkudniowy', 'broda', 'kozia']),
     wlosy: { styl: pick(['krotkie', 'krotkie', 'lysiejace', 'dluzsze', 'brak']), kolor: pick(WLOSY) },
     znaki: { utykanie: Math.random() < .15, tatuaz: Math.random() < .25 },
     ubrania: { koszulka: { on: true, kolor: pick(KOL) }, spodnie: { on: true, kolor: pick(KOLS) }, kurtka: { on: Math.random() < .45, kolor: pick(KOL) },
