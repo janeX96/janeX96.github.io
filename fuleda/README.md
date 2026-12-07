@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `testowa.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `dzialka.js`, `net.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `testowa.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `dzialka.js`, `net.js`, `kreator.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -214,3 +214,7 @@ Multiplayer dla 2–6 graczy bez własnego serwera: przeglądarki łączą się 
   pękają/odskakują u wszystkich po trafieniu.
 - Ograniczenia: auto nie potrąca innych graczy; nagranie sceny gra u każdego osobno; przy bardzo restrykcyjnych sieciach
   (niektóre sieci firmowe/komórkowe) połączenie może się nie udać.
+
+## Kreator postaci (kreator.js, 7.12.2026)
+
+Na ekranie startowym: podgląd manekina z `postacie.js` (obracany myszą/palcem), wzory, losowanie, wzrost, tusza, barki, biodra, kończyny, skóra, włosy, zarost, ubrania z kolorami. Opis zapisuje się w `localStorage.fuledaPostac` i trafia do `createNet({ opis })`; zmiana przed wejściem do gry idzie do innych graczy wiadomością `opis`. Po wejściu do gry podgląd zwalnia swój kontekst WebGL.

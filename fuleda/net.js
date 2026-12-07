@@ -28,13 +28,14 @@ const GUN = new THREE.MeshStandardMaterial({ color: 0x1d1e21, roughness: 0.5, me
 async function loadPeer() { return peerLib ??= (await import(PEERJS)).Peer; }
 
 // host: true = tworzy grę, false = dołącza do room. ctx = elementy gry (app.js). onStatus(tekst) = komunikat na ekranie startowym.
-export async function createNet({ host, room, name, ctx, onStatus = () => {} }) {
+export async function createNet({ host, room, name, opis, ctx, onStatus = () => {} }) {
   const Peer = await loadPeer();
   const { scene, fps, okolica, testMap, carTemplate } = ctx, api = fps.netApi;
-  const myOpis = POST.losowyOpis();
+  let myOpis = opis ? POST.opis(opis) : POST.losowyOpis();      // postać z kreatora na ekranie startowym
   const players = new Map();          // inni gracze: id -> { id, name, opis, s (stan), av (postać) }
   let myId = host ? 1 : 0, peer = null, hostConn = null, nextId = 2, closed = false;
   const conns = new Map();            // host: id -> połączenie
+  let opisT = 0;
   let hp = 100, dead = false, deadT = 0, kills = 0, deaths = 0, flashT = 0, ready = false;
 
   // -------------------------------------------------------------- przedmioty do strzelania: stały numer (ta sama kolejność u wszystkich)
@@ -135,7 +136,7 @@ export async function createNet({ host, room, name, ctx, onStatus = () => {} }) 
     if (m.t === 'st') { const p = players.get(from); if (p) p.s = m.s; return; }
     if (m.t === 'nhit') { api.applyNpcHit(m, from); return; }
     if (m.t === 'phit') { if (m.to === 1) onEvent(m); else { const c = conns.get(m.to); if (c) sendTo(c, m); } return; }
-    if (['shot', 'gren', 'boom', 'obj', 'died'].includes(m.t)) { broadcast(m, from); onEvent(m); }
+    if (['shot', 'gren', 'boom', 'obj', 'died', 'opis'].includes(m.t)) { broadcast(m, from); onEvent(m); }
   }
   function dropConn(conn) {
     const id = conn.mpId; if (!id || !conns.has(id)) return;
@@ -176,6 +177,7 @@ export async function createNet({ host, room, name, ctx, onStatus = () => {} }) 
         if (o && o.userData.onShot && okolica.shootables.includes(o)) o.userData.onShot(V(...m.p), V(...m.d), m.k);
         break;
       }
+      case 'opis': changeOpis(m.f, m.o); break;
       case 'phit': takeDamage(m.dmg, m.f, V(...m.d), m.w); break;
       case 'died': {
         const p = players.get(m.f); if (p) p.dead = true;
@@ -234,12 +236,20 @@ export async function createNet({ host, room, name, ctx, onStatus = () => {} }) 
     const p = { id: info.id, name: info.name, opis: info.opis, s: null, dead: false };
     p.av = buildAvatar(p); players.set(p.id, p); updatePanel();
   }
-  function removePlayer(id) {
-    const p = players.get(id); if (!p) return;
-    const a = p.av; scene.remove(a.root); if (a.car) scene.remove(a.car);
+  function dropAvatar(a) {
+    scene.remove(a.root); if (a.car) scene.remove(a.car);
     for (const pl of a.model.plachty) scene.remove(pl.mesh);
     for (const m of a.caps) { const i = api.players.indexOf(m); if (i >= 0) api.players.splice(i, 1); }
-    POST.zwolnij(a.root); players.delete(id); updatePanel();
+    POST.zwolnij(a.root);
+  }
+  function removePlayer(id) {
+    const p = players.get(id); if (!p) return;
+    dropAvatar(p.av); players.delete(id); updatePanel();
+  }
+  // gracz zmienił postać w kreatorze (przed wejściem do gry): nowy wygląd, ten sam stan
+  function changeOpis(id, o) {
+    const p = players.get(id); if (!p || !o) return;
+    dropAvatar(p.av); p.opis = o; p.av = buildAvatar(p);
   }
   function label(text) {
     const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
@@ -250,7 +260,8 @@ export async function createNet({ host, room, name, ctx, onStatus = () => {} }) 
     s.scale.set(1.0, 0.25, 1); return s;
   }
   function buildAvatar(p) {
-    const def = POST.generuj(p.opis), model = POST.zbuduj(def, p.opis, { glowaNR: 32, glowaNC: 48 }), k = model.kosci;
+    let def; try { p.opis = POST.opis(p.opis || undefined); def = POST.generuj(p.opis); } catch { p.opis = POST.losowyOpis(); def = POST.generuj(p.opis); }
+    const model = POST.zbuduj(def, p.opis, { glowaNR: 32, glowaNC: 48 }), k = model.kosci;
     model.root.traverse(m => { if (m.isMesh) m.castShadow = true; });
     const caps = POST.strefyTrafien(model);
     for (const m of caps) m.userData.phit = { id: p.id, part: m.userData.strefa };
@@ -361,6 +372,10 @@ export async function createNet({ host, room, name, ctx, onStatus = () => {} }) 
   return {
     get myId() { return myId; }, get host() { return host; }, get dead() { return dead; }, get closed() { return closed; },
     room, link: roomLink(room), update, kickers,
+    setOpis(o) {          // zmiana postaci w kreatorze: wysyłana z opóźnieniem (suwaki zmieniają ją wiele razy na sekundę)
+      myOpis = POST.opis(o); clearTimeout(opisT);
+      opisT = setTimeout(() => { if (!closed) send({ t: 'opis', o: myOpis }); }, 400);
+    },
     showHud() { hud.style.display = hpEl.style.display = ''; updatePanel(); },
     close() { closed = true; try { peer.destroy(); } catch {} },
   };

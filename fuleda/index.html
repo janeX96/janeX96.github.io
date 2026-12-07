@@ -8,11 +8,12 @@
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#05070d;color:#e8e2d0;font:15px system-ui,sans-serif}
   canvas{display:block;touch-action:none}
-  #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(5,7,13,.82);text-align:center;padding:16px}
+  #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;overflow-y:auto;gap:12px;background:rgba(5,7,13,.82);text-align:center;padding:16px}
   #start h1{margin:0;font-size:30px;letter-spacing:.04em}
   #go{font-size:20px;padding:10px 34px;border-radius:8px;background:#7a1f1f;border-color:#e08070}
   #go:disabled{background:#3a3322;border-color:#8a7a4a}
   .mob{display:none}
+  #start .desk{font-size:14px;opacity:.85}
   /* gra sieciowa: imię, przycisk hosta, link */
   #mp{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:560px}
   #mp input{font:inherit;padding:6px 10px;border-radius:4px;border:1px solid #8a7a4a;background:#15130e;color:#f1e9d2;width:200px;text-align:center}
@@ -69,11 +70,9 @@
     <button id="mpHost" disabled>Graj ze znajomymi</button>
     <div id="mpInfo"></div>
   </div>
-  <div class="mob">Trzymaj telefon poziomo. Lewa część ekranu: chodzenie (joystick pod palcem), prawa: rozglądanie.
-  Czerwony przycisk strzela (przeciągany obraca kamerę), R przeładowanie, ⇅ zmiana broni, ◎ celowanie, ↑ skok, ✋ (prawy górny róg) drzwi i wsiadanie do auta.</div>
-  <div class="desk">Chodzenie: <b>W A S D</b> lub strzałki, <b>Shift</b> szybciej. Rozglądanie: mysz. <b>Spacja</b> skok (na przeszkody do ok. 1 m), <b>E</b> otwiera / zamyka drzwi, wsiada / wysiada z Golfa (jazda W A S D, <b>Spacja</b> ręczny i drift, <b>H</b> klakson, <b>Z</b> widok z kabiny / zza auta). <b>Esc</b> zwalnia mysz. Nagranie sceny: mały pasek na dole.<br>
-  Broń: <b>lewy przycisk myszy</b> strzał (M4 seria przy przytrzymaniu), <b>prawy</b> celowanie, <b>R</b> przeładowanie, <b>1–7</b> lub kółko zmiana broni (4 snajperka z lunetą, 5 kij baseballowy, 6 maczeta, 7 granat: leci po łuku, trzeba brać poprawkę; kij i maczeta działają z mniej niż metra). Celem są tylko fikcyjne postacie (Basia i przechodnie).<br>
-  Na telefonie (poziomo): lewa połowa ekranu to joystick (pojawia się pod palcem), prawa to rozglądanie; czerwony przycisk strzela i przy przeciąganiu obraca kamerę.</div>
+  <div id="kreator"></div>
+  <div class="mob">Lewa strona ekranu: chodzenie. Prawa: rozglądanie. Czerwony przycisk: strzał. ✋: drzwi i auto.</div>
+  <div class="desk"><b>W A S D</b> – chodzenie (<b>Shift</b> bieg, <b>Spacja</b> skok)<br><b>Mysz</b> – rozglądanie, lewy przycisk strzał, prawy celowanie, kółko zmiana broni<br><b>E</b> – drzwi, wsiadanie do auta</div>
 </div>
 <div id="bar" class="hidden">
   <button id="play" title="Nagranie: pauza / odtwarzanie">❚❚</button>

@@ -7,6 +7,7 @@ import { buildDzialka } from './dzialka.js';
 import * as POST from './postacie.js';
 import { buildTestowa, kartkaTestMode, plakatWanted } from './testowa.js';
 import { createNet, roomFromUrl, newRoom, roomLink, MAX_PLAYERS } from './net.js';
+import { createKreator } from './kreator.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 const STARE = new URLSearchParams(location.search).has('stare');  // ?stare = postacie z nagrania w starym wyglądzie (porównanie)
@@ -19,6 +20,8 @@ const get = async (url, kind) => {
 };
 
 async function main() {
+  // kreator postaci na ekranie startowym (działa już w trakcie wczytywania); zmiana postaci idzie też do gry sieciowej
+  const kreator = createKreator(document.getElementById('kreator'), { onChange: o => net?.setOpis(o) });
   const S = await get('data/scene.json', 'json');
   const [geo, animBuf, walkBuf] = await Promise.all(['geometry', 'anim', 'walk'].map(n => get(`data/${n}.bin`)));
 
@@ -719,7 +722,7 @@ async function main() {
   const fine = matchMedia('(pointer: fine)').matches;
   const lock = () => { if (fine) canvas.requestPointerLock?.()?.catch?.(() => {}); };
   const startGame = () => {
-    $('start').classList.add('hidden'); net?.showHud(); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock();
+    $('start').classList.add('hidden'); kreator.zamknij(); net?.showHud(); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock();
     if (!fine) {     // telefon: pełny ekran i orientacja pozioma (gdzie przeglądarka na to pozwala)
       document.body.classList.add('touch');
       // iPhone (Safari) nie ma pełnego ekranu dla stron: wtedy po prostu gramy w oknie
@@ -887,7 +890,7 @@ async function main() {
   async function joinGame() {
     $('go').disabled = true; $('go').textContent = 'Łączenie…';
     try {
-      net = await createNet({ host: false, room: ROOM, name: playerName(), ctx: netCtx, onStatus: t => { mpInfo.textContent = t; } });
+      net = await createNet({ host: false, room: ROOM, name: playerName(), opis: kreator.opis(), ctx: netCtx, onStatus: t => { mpInfo.textContent = t; } });
       startGame();
     } catch (e) {
       mpInfo.innerHTML = `${e.message}<br><a href="${location.pathname}" style="color:#ffd27a">Graj sam</a>`;
@@ -904,7 +907,7 @@ async function main() {
       try {
         let err = null;
         for (let i = 0; i < 3 && !net; i++) {      // kod zajęty: nowy kod
-          try { net = await createNet({ host: true, room: newRoom(), name: playerName(), ctx: netCtx }); } catch (e) { err = e; }
+          try { net = await createNet({ host: true, room: newRoom(), name: playerName(), opis: kreator.opis(), ctx: netCtx }); } catch (e) { err = e; }
         }
         if (!net) throw err;
         const link = net.link;
