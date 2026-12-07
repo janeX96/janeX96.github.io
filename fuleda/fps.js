@@ -14,6 +14,10 @@ const APT_ROUTE = [[6.4, 4.6], [6.4, 7.0], [5.9, 8.6], [5.9, 9.4], [5.88, 10.0],
 const PHRASES = ['Basia też idzie?', 'Ładnie?', 'Ale ci zajebię!', 'Dzień dobry!', 'Pan idzie?'];
 
 export function createFps({ scene, camera, ground, walk: W, statics, muted, shootables = [], area = null }) {
+  // Gra sieciowa (net.js): net = haki do wysyłania zdarzeń; players = kapsuły trafień innych graczy.
+  // remote = true u gościa: postacie liczy host, tu są tylko ich kopie (puppet).
+  let net = null, remote = false, credit = null, quietFx = false;
+  const players = [];
   // ------------------------------------------------------------------ dźwięk
   let ac = null, master = null, noiseBuf = null, DIST = null;
   function audioStart() {
@@ -180,10 +184,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   }
 
   const npcs = [];
+  let nidN = 1;
   function spawn(kind) {
     const p = randomSpot(kind === 'woman' ? 15 : spawnMin);
     if (!p) return null;
-    const npc = { kind, alive: true, prone: false, limbs: 0, legsLost: 0, torso: 0, dist: rnd(0, 5), target: null,
+    const npc = { nid: nidN++, kind, alive: true, prone: false, limbs: 0, legsLost: 0, torso: 0, dist: rnd(0, 5), target: null,
       heading: rnd(0, TAU), panic: 0, stuck: 0, voiceT: rnd(0.5, 2), deadT: 0, hurt: false };
     npc.s = { opis: kind === 'woman' ? POST.BASIA : POST.losowyOpis(), walk: rnd(1.0, 1.5) };
     Object.assign(npc, build(npc.s, npc));
@@ -320,6 +325,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   }
   const rndDir = k => V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(k);
   function bloodBurst(p, dir, n) {
+    if (net && !remote && !quietFx) net.blood(p, dir, n, credit);
     for (let i = 0; i < n; i++) drop(p, dir.clone().multiplyScalar(rnd(0.3, 2.2)).add(rndDir(1.4)).add(V(0, 1, 0)), 1, rnd(0.015, 0.035));
   }
   function dust(p, n) {
@@ -424,12 +430,18 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     const fwd = V(Math.sin(npc.heading), 0, Math.cos(npc.heading));
     npc.deadRot = npc.prone ? Math.PI / 2 : (dir.dot(fwd) > 0 ? 1 : -1) * Math.PI / 2;
     if (npc.kind === 'woman' && 'speechSynthesis' in window) speechSynthesis.cancel();
+    if (credit && net) { net.npcKill(credit, npc.kind === 'woman'); return; }
     kills++; if (npc.kind === 'woman') basiaKills++; showKills();
   }
   // Potrącenie: < 4 m/s przewraca, 4–8 zabija (plama krwi), od 8 m/s urywa kończyny, im szybciej tym więcej.
   function hitByCar(npc, speed, vel) {
     if ((npc.carCool || 0) > 0) return false;
     npc.carCool = 0.5;
+    if (npc.puppet) {          // gość: potrącenie liczy host
+      bloodBurst(npc.root.position.clone().add(V(0, 1, 0)), V(vel.x, 0, vel.z).normalize(), 10); sndHit(npc.root.position);
+      net?.hitNpc({ nid: npc.nid, kind: 'car', speed, vel: [vel.x, vel.z] });
+      return true;
+    }
     const dir = V(vel.x, 0, vel.z).normalize(), p = npc.root.position;
     const chest = p.clone().add(V(0, npc.prone || !npc.alive ? 0.3 : 1.1, 0));
     bloodBurst(chest, dir, speed < 4 ? 6 : 25 + speed * 3); sndHit(chest);
@@ -462,6 +474,23 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
       }
     }
     return true;
+  }
+  // gość trafia kopię postaci: krew i znacznik od razu, skutki liczy host (wracają w stanie postaci)
+  function puppetHit({ npc, part }, point, dir, kind) {
+    bloodBurst(point, dir, kind === 'bat' ? 8 : 22); if (kind === 'shot') sndHit(point); marker();
+    net?.hitNpc({ nid: npc.nid, kind, part, p: [point.x, point.y, point.z], d: [dir.x, dir.y, dir.z] });
+  }
+  // host: trafienie postaci zgłoszone przez gościa (from = jego numer, dostaje zabójstwo)
+  function applyNpcHit(m, from) {
+    const npc = npcs.find(n => n.nid === m.nid && !n.puppet); if (!npc) return;
+    credit = from;
+    try {
+      if (m.kind === 'car') hitByCar(npc, m.speed, V(m.vel[0], 0, m.vel[1]));
+      else {
+        const point = V(...m.p), dir = V(...m.d);
+        if (m.kind === 'shot') damage({ npc, part: m.part }, point, dir); else meleeHit({ npc, part: m.part }, point, dir, m.kind);
+      }
+    } finally { credit = null; }
   }
   function damage({ npc, part }, point, dir) {
     bloodBurst(point, dir, 30); sndHit(point); marker();
@@ -588,16 +617,16 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
   { const w = WEAPONS.find(w => w.grenade); w.moving = new THREE.Group(); w.g.add(w.moving); w.held = mkGrenade(); w.held.scale.setScalar(1.1); w.moving.add(w.held); }
   rig.traverse(o => { if (o.isMesh) o.renderOrder = 10; });
 
-  function sndShot(w) {
+  function sndShot(w, dest = master) {
     if (!ac) return; const t = ac.currentTime, [lp0, lp1, dur, gain, tf, tg] = w.snd;
     const s = noise(), f = ac.createBiquadFilter(), g = ac.createGain();
     f.type = 'lowpass'; f.frequency.setValueAtTime(lp0, t); f.frequency.exponentialRampToValueAtTime(lp1, t + dur * 0.7);
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + dur + 0.05);
+    s.connect(f).connect(g).connect(dest); s.start(t); s.stop(t + dur + 0.05);
     const o = ac.createOscillator(), og = ac.createGain();
     o.frequency.setValueAtTime(tf, t); o.frequency.exponentialRampToValueAtTime(tf * 0.3, t + 0.25);
     og.gain.setValueAtTime(tg, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.connect(og).connect(master); o.start(t); o.stop(t + 0.32);
+    o.connect(og).connect(dest); o.start(t); o.stop(t + 0.32);
   }
   const sndMag = (d, f) => { if (ac) burst(ac.currentTime + d, 0.05, f, 3, 0.5); };
 
@@ -648,11 +677,15 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     const moving = Math.min(1, speedNow / 3);
     const sp = (w.spread0 + spread * w.spreadK) * (aimK > 0.5 ? 0.35 : 1) * (1 + moving) + (aimK < 0.9 ? w.hipSpread || 0 : 0);
     if (sp > 0) ray.ray.direction.add(V(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(sp)).normalize();
-    const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...shootables, ...statics], false)[0];
+    const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...players, ...shootables, ...statics], false)[0];
+    net?.shot(WEAPONS.indexOf(w), ray.ray.origin, ray.ray.direction, hit ? hit.distance : 150);
     if (!hit) return;
-    if (hit.object.userData.onShot) { hit.object.userData.onShot(hit.point, ray.ray.direction.clone()); dust(hit.point, ray.ray.direction.clone().negate()); }
-    else if (hit.object.userData.deb) kickDebris(hit.object.userData.deb, hit.point, ray.ray.direction.clone());
-    else if (hit.object.userData.hit) damage(hit.object.userData.hit, hit.point, ray.ray.direction.clone());
+    const ud = hit.object.userData;
+    if (ud.phit) { bloodBurst(hit.point, ray.ray.direction.clone(), 20); sndHit(hit.point); marker(); net?.hitPlayer(ud.phit, WEAPONS.indexOf(w), ray.ray.direction); }
+    else if (ud.onShot) { ud.onShot(hit.point, ray.ray.direction.clone()); dust(hit.point, ray.ray.direction.clone().negate()); net?.obj(hit.object, hit.point, ray.ray.direction, 1); }
+    else if (ud.deb) kickDebris(ud.deb, hit.point, ray.ray.direction.clone());
+    else if (ud.hit && ud.hit.npc.puppet) puppetHit(ud.hit, hit.point, ray.ray.direction.clone(), 'shot');
+    else if (ud.hit) damage(ud.hit, hit.point, ray.ray.direction.clone());
     else {
       const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : ray.ray.direction.clone().negate();
       dust(hit.point, n);
@@ -887,14 +920,17 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     ray.far = 2.3;
     for (const [ox, oy] of offs) {
       ray.setFromCamera(new THREE.Vector2(ox, oy), camera);
-      const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...shootables, ...statics], false)[0];
+      const hit = ray.intersectObjects([...hitMeshes, ...debrisMeshes, ...players, ...shootables, ...statics], false)[0];
       if (!hit) continue;
       const reach = Math.hypot(hit.point.x - camera.position.x, hit.point.z - camera.position.z);
       if (reach > 1.25) continue;
       const dir = ray.ray.direction.clone(); dir.y = Math.max(dir.y, -0.2); dir.normalize();
-      if (hit.object.userData.onShot) hit.object.userData.onShot(hit.point, dir.clone().multiplyScalar(0.8));
-      else if (hit.object.userData.deb) kickDebris(hit.object.userData.deb, hit.point, dir);
-      else if (hit.object.userData.hit) meleeHit(hit.object.userData.hit, hit.point, dir, w.melee);
+      const ud = hit.object.userData;
+      if (ud.phit) { bloodBurst(hit.point, dir, 12); sndMelee(hit.point, w.melee, true); marker(); net?.hitPlayer(ud.phit, WEAPONS.indexOf(w), dir); }
+      else if (ud.onShot) { ud.onShot(hit.point, dir.clone().multiplyScalar(0.8)); net?.obj(hit.object, hit.point, dir, 0.8); }
+      else if (ud.deb) kickDebris(ud.deb, hit.point, dir);
+      else if (ud.hit && ud.hit.npc.puppet) { sndMelee(hit.point, w.melee, true); puppetHit(ud.hit, hit.point, dir, w.melee); }
+      else if (ud.hit) meleeHit(ud.hit, hit.point, dir, w.melee);
       else { sndMelee(hit.point, w.melee, false); dust(hit.point, dir.clone().negate()); }
       break;
     }
@@ -939,7 +975,20 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     const o = mkGrenade(), dir = V(0, 0, -1).applyQuaternion(camera.quaternion);
     o.position.copy(camera.position).addScaledVector(dir, 0.5).add(V(0, -0.15, 0)).addScaledVector(V(1, 0, 0).applyQuaternion(camera.quaternion), 0.15);
     scene.add(o);
-    grenades.push({ o, v: dir.multiplyScalar(15).add(V(0, 2.5, 0)), w: V(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)), fuse: 2.5 });
+    const v = dir.multiplyScalar(15).add(V(0, 2.5, 0));
+    grenades.push({ o, v, w: V(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)), fuse: 2.5, own: true });
+    net?.grenade(o.position, v);
+  }
+  // granat innego gracza: leci tak samo, ale wybucha dopiero na jego sygnał (miejsce wybuchu podaje rzucający)
+  function remoteGrenade(p, v, from) {
+    const o = mkGrenade(); o.position.copy(p); scene.add(o);
+    grenades.push({ o, v: v.clone(), w: V(rnd(-8, 8), rnd(-8, 8), rnd(-8, 8)), fuse: 4, own: false, from });
+  }
+  function remoteBoom(p, from) {
+    let best = -1, bd = 1e9;
+    grenades.forEach((g, i) => { if (!g.own && g.from === from) { const d = g.o.position.distanceTo(p); if (d < bd) { bd = d; best = i; } } });
+    if (best >= 0) { scene.remove(grenades[best].o); grenades.splice(best, 1); }
+    credit = from; try { explode(p); } finally { credit = null; }
   }
   const gRay = new THREE.Raycaster(); let gBlock = null;
   const grenadeBlockers = () => gBlock ??= statics.filter(m => !/grass|road|terrain|gravel|water/i.test(m.name || '') && ((m.geometry.index?.count ?? m.geometry.attributes.position.count) < 300000));
@@ -966,7 +1015,10 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
         else { v.y = 0; const f = Math.exp(-dt * 2.5); v.x *= f; v.z *= f; gr.w.multiplyScalar(f); }
       }
       gr.o.rotation.x += gr.w.x * dt; gr.o.rotation.y += gr.w.y * dt; gr.o.rotation.z += gr.w.z * dt;
-      if ((gr.fuse -= dt) <= 0) { scene.remove(gr.o); grenades.splice(i, 1); explode(p.clone()); }
+      if ((gr.fuse -= dt) <= 0) {
+        scene.remove(gr.o); grenades.splice(i, 1);
+        if (gr.own) { explode(p.clone()); net?.boom(p); }      // obcy granat bez sygnału po 4 s po prostu znika
+      }
     }
     for (let i = fx.length - 1; i >= 0; i--) {
       const f = fx[i]; f.t += dt;
@@ -979,6 +1031,11 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     boomLight.intensity = Math.max(0, boomLight.intensity - dt * 400);
   }
   function explode(p) {
+    quietFx = true;
+    try { explodeRaw(p); } finally { quietFx = false; }
+    net?.blast(p, credit);
+  }
+  function explodeRaw(p) {
     sndBoom(p);
     // ognista kula, iskry i dym
     const add = (tex, pos, s0, s1, life, v, smoke) => {
@@ -1001,6 +1058,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
       if (d > 10) continue;
       const dir = c.clone().sub(p).setY(0).normalize(); dir.y = 0.25; dir.normalize();
       bloodBurst(c, dir, d < 6 ? 30 : 6);
+      if (npc.puppet) continue;          // gość: skutki wybuchu dla postaci liczy host
       npc.slide = V(dir.x, 0, dir.z).multiplyScalar(Math.max(0, 9 - d));
       const blow = (n, list, speed) => {
         let k = 0;
@@ -1082,7 +1140,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     hud.ammo.innerHTML = `${bar}${w.ammo} <small>/ ${w.mag}${state === 'reload' ? ' · przeładowanie' : ''}</small>`;
   }
   let markT = 0;
-  function marker() { hud.mark.style.transition = 'none'; hud.mark.style.opacity = 1; markT = 0.12; }
+  function marker() { if (credit) return; hud.mark.style.transition = 'none'; hud.mark.style.opacity = 1; markT = 0.12; }
   select(0);
 
   // ------------------------------------------------------------------ pętla
@@ -1092,29 +1150,33 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
 
   function update(dt) {
     // populacja: zawsze co najmniej jeden żywy przechodzień, docelowo NPC_COUNT
-    const living = npcs.filter(n => n.kind === 'npc' && n.alive).length;
-    spawnT -= dt;
-    if (living < npcCount && (spawnT <= 0 || living === 0)) { spawn('npc'); spawnT = npcCount > NPC_COUNT ? 1 : 4; }
-    if (womanOn && !npcs.some(n => n.kind === 'woman' && n.alive)) { womanT -= dt; if (womanT <= 0) { spawn('woman'); womanT = 12; } }
-    else womanT = 12;
-    const dead = npcs.filter(n => !n.alive);
-    for (const n of dead) n.deadT += dt;
-    if (dead.length > 10) removeNpc(dead[0]);
-    for (const n of dead) if (n.deadT > 180) removeNpc(n);
+    if (!remote) {           // u gościa postacie pojawiają się i znikają według hosta
+      const living = npcs.filter(n => n.kind === 'npc' && n.alive).length;
+      spawnT -= dt;
+      if (living < npcCount && (spawnT <= 0 || living === 0)) { spawn('npc'); spawnT = npcCount > NPC_COUNT ? 1 : 4; }
+      if (womanOn && !npcs.some(n => n.kind === 'woman' && n.alive)) { womanT -= dt; if (womanT <= 0) { spawn('woman'); womanT = 12; } }
+      else womanT = 12;
+      const dead = npcs.filter(n => !n.alive);
+      for (const n of dead) n.deadT += dt;
+      if (dead.length > 10) removeNpc(dead[0]);
+      for (const n of dead) if (n.deadT > 180) removeNpc(n);
+    }
 
     for (const npc of npcs) {
       npc.carCool = Math.max(0, (npc.carCool || 0) - dt);
-      if (npc.slide) {          // odrzucone ciało sunie po ziemi
+      if (npc.puppet) stepPuppet(npc, dt);
+      else if (npc.slide) {          // odrzucone ciało sunie po ziemi
         const p = npc.root.position, nx = p.x + npc.slide.x * dt, nz = p.z + npc.slide.z * dt, g = ground(nx, nz, p.y);
         if (g !== null && Math.abs(g - p.y) < 0.5) { p.x = nx; p.z = nz; p.y = g; } else npc.slide.set(0, 0, 0);
         npc.slide.multiplyScalar(Math.exp(-dt * 3));
         if (npc.slide.lengthSq() < 0.01) npc.slide = null;
       }
-      if (npc.pool > 0) {
+      if (npc.pool > 0 && !npc.puppet) {
         npc.pool -= dt;
         if (Math.random() < dt * 6) { const p = npc.root.position; splat(p.x + rnd(-0.3, 0.3), p.y, p.z + rnd(-0.3, 0.3), rnd(0.25, 0.5)); }
       }
-      if (npc.knock > 0) npc.knock -= dt;
+      if (npc.puppet) { /* ruch i stan z sieci */ }
+      else if (npc.knock > 0) npc.knock -= dt;
       else if (npc.alive && !npc.freeze) { npc.panic = Math.max(0, npc.panic - dt); move(npc, dt); }
       animate(npc, dt);
       if (npc.model.plachty.length) {      // kurtka: wolne przody z fizyką (bliżej gęściej)
@@ -1133,11 +1195,94 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
         }
       }
     }
-    updateEmitters(dt); updateDrops(dt); updateDebris(dt); updateGun(dt); updateListener(); updateHoles(dt); updateGrenades(dt);
+    updateTracers(dt); updateEmitters(dt); updateDrops(dt); updateDebris(dt); updateGun(dt); updateListener(); updateHoles(dt); updateGrenades(dt);
     if (markT > 0 && (markT -= dt) <= 0) { hud.mark.style.transition = ''; hud.mark.style.opacity = 0; }
   }
 
+  // ------------------------------------------------------------------ gra sieciowa: stan postaci (host -> goście)
+  const PARTS = ['head', 'armL', 'armR', 'legL', 'legR'];
+  const r2 = x => Math.round(x * 100) / 100;
+  // host: [nid, rodzaj, x, y, z, kierunek, flagi, droga, turlanie, upadek, odcięte, licznik ran]
+  function exportNpcs() {
+    return npcs.filter(n => !n.puppet).map(n => {
+      const p = n.root.position, off = PARTS.reduce((m, k, i) => m | (n.parts[k]?.userData.off ? 1 << i : 0), 0);
+      const fl = (n.alive ? 1 : 0) | (n.prone ? 2 : 0) | (n.knock > 0 ? 4 : 0) | (n.rolling ? 8 : 0) | (n.panic > 0 ? 16 : 0);
+      return [n.nid, n.kind === 'woman' ? 1 : 0, r2(p.x), r2(p.y), r2(p.z), r2(n.heading), fl, r2(n.dist), r2(n.roll || 0), r2(n.deadRot || 0), off,
+        (n.torso || 0) + (n.limbs || 0) + (n.beat || 0) + (n.cuts || 0) + (n.fin || 0)];
+    });
+  }
+  const opisy = new Map();      // nid -> opis wyglądu (wysyłany gościowi raz)
+  const opisOf = nid => npcs.find(n => n.nid === nid)?.s.opis;
+  // gość: tworzy, ustawia i usuwa kopie postaci według listy od hosta
+  function applyNpcs(list, newOpisy) {
+    for (const [nid, o] of Object.entries(newOpisy || {})) opisy.set(+nid, o);
+    const seen = new Set();
+    for (const e of list) {
+      const [nid, kind, x, y, z, hd, fl, dist, roll, deadRot, off, hurtN] = e;
+      seen.add(nid);
+      let n = npcs.find(q => q.nid === nid);
+      if (n && !n.puppet) continue;
+      if (!n) {
+        const opis = opisy.get(nid); if (!opis) continue;
+        n = { nid, kind: kind ? 'woman' : 'npc', puppet: true, alive: true, prone: false, limbs: 0, legsLost: 0, torso: 0, dist, heading: hd, panic: 0,
+          stuck: 0, voiceT: rnd(0.5, 2), deadT: 0, hurt: false, hurtN, tgt: V(x, y, z), tHd: hd };
+        n.s = { opis, walk: 1.2 };
+        Object.assign(n, build(n.s, n));
+        n.root.position.set(x, y, z); n.root.rotation.y = hd;
+        scene.add(n.root); npcs.push(n); n.root.updateMatrixWorld(true);
+        for (const pl of n.model.plachty) { scene.add(pl.mesh); POST.startPlachty(pl, n.model); }
+      }
+      n.tgt.set(x, y, z); n.tHd = hd; n.tDist = dist; n.roll = roll; n.deadRot = deadRot;
+      const wasAlive = n.alive;
+      n.alive = !!(fl & 1); n.prone = !!(fl & 2); n.knock = fl & 4 ? 1 : 0; n.rolling = !!(fl & 8); n.panic = fl & 16 ? 1 : 0;
+      if (hurtN > n.hurtN && n.alive) { n.hurt = true; pain(n); }
+      n.hurtN = hurtN;
+      PARTS.forEach((k, i) => { if (off & 1 << i && !n.parts[k].userData.off) detach(n, k, V(rnd(-1, 1), 0.3, rnd(-1, 1)).normalize()); });
+      if (wasAlive && !n.alive) { deathCry(n, off & 1 ? 'head' : 'body'); if (n.kind === 'woman' && 'speechSynthesis' in window) speechSynthesis.cancel(); }
+    }
+    for (const n of [...npcs]) if (n.puppet && !seen.has(n.nid)) removeNpc(n);
+  }
+  function stepPuppet(n, dt) {
+    const p = n.root.position, k = Math.min(1, dt * 10);
+    if (p.distanceTo(n.tgt) > 4) p.copy(n.tgt); else p.lerp(n.tgt, k);
+    const d = ((n.tHd - n.heading) % TAU + TAU * 1.5) % TAU - Math.PI;
+    n.heading += d * k; n.root.rotation.y = n.heading;
+    if (n.tDist !== undefined) n.dist += (n.tDist - n.dist) * k;
+  }
+  function setRemote(b) {
+    remote = b;
+    for (const n of [...npcs]) removeNpc(n);
+    opisy.clear();
+    if (!b) { for (let i = 0; i < npcCount; i++) spawn('npc'); spawnT = 1; womanT = womanOn ? 3 : 1e9; }
+  }
+  // strzał innego gracza: dźwięk z jego miejsca, smuga, kurz i dziura w miejscu trafienia w ścianę
+  const tracerMat = new THREE.LineBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0.8 }), tracers = [];
+  function remoteShot(wi, o, d, dist) {
+    const w = WEAPONS[wi]; if (!w || w.melee || w.grenade) return;
+    const origin = V(...o), dir = V(...d).normalize();
+    if (ac) sndShot(w, panner(origin, 6));
+    ray.set(origin, dir); ray.far = Math.min(150, dist + 0.5);
+    const hit = ray.intersectObjects(statics, false)[0]; ray.far = 150;
+    const end = hit ? hit.point : origin.clone().addScaledVector(dir, dist);
+    if (hit) { const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : dir.clone().negate(); dust(hit.point, n); bulletHole(hit, 0.05); }
+    const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints([origin.clone().addScaledVector(dir, 0.6), end]), tracerMat.clone());
+    scene.add(ln); tracers.push({ ln, t: 0 });
+  }
+  function updateTracers(dt) {
+    for (let i = tracers.length - 1; i >= 0; i--) {
+      const t = tracers[i]; t.t += dt; t.ln.material.opacity = Math.max(0, 0.8 - t.t * 12);
+      if (t.t > 0.08) { scene.remove(t.ln); t.ln.geometry.dispose(); t.ln.material.dispose(); tracers.splice(i, 1); }
+    }
+  }
+
   return {
+    netApi: {
+      players, PARTS, exportNpcs, applyNpcs, opisOf, applyNpcHit, remoteShot, remoteGrenade, remoteBoom, setRemote,
+      setNet(n) { net = n; }, get remote() { return remote; },
+      blood: (p, d, n) => bloodBurst(V(...p), V(...d), n), sndHit: p => sndHit(p), sndMelee: (p, k) => sndMelee(p, k, true),
+      addKill(basia) { kills++; if (basia) basiaKills++; showKills(); },
+      get weapon() { return curI; }, get ac() { return ac; }, panner: (p, r) => ac && panner(p, r), sndShot: (wi, dest) => sndShot(WEAPONS[wi], dest),
+    },
     start() { audioStart(); started = true; root.classList.remove('hidden'); updateHud(); },
     setDriving(b) { driving = b; trigger = false; aiming = false; },
     vehicle: { npcs, hitByCar, ac: () => ac, master: () => master, noise: () => noise(), burst: (...a) => ac && burst(...a) },
@@ -1146,6 +1291,7 @@ export function createFps({ scene, camera, ground, walk: W, statics, muted, shoo
     set basiaCicho(v) { basiaCicho = v; if (v && 'speechSynthesis' in window) speechSynthesis.cancel(); },
     // tryb mapy: obszar pojawiania się postaci (x, y Blendera), ile przechodniów, czy jest Basia; stare postacie znikają
     setMode({ area: a, count = NPC_COUNT, woman = true }) {
+      if (remote) { setArea(a); npcCount = count; womanOn = woman; return; }      // gość: postacie są hosta
       for (const n of [...npcs]) removeNpc(n);
       setArea(a); npcCount = count; womanOn = woman; spawnMin = count > NPC_COUNT ? 4 : 10;
       for (let i = 0; i < Math.min(count, 16); i++) spawn('npc');

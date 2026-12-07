@@ -640,17 +640,30 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     for (const s of shards) stepBody(s, dt, 0.25);
   }
 
-  function updateBalls(dt, player, playerVel, car) {
+  // gra sieciowa: u gościa piłki tylko podążają za stanem od hosta (fizykę liczy host)
+  let ballsRemote = false;
+  const ballState = () => balls.map(b => { const p = b.m.position, q = b.m.quaternion; return [p.x, p.y, p.z, q.x, q.y, q.z, q.w].map(x => Math.round(x * 1000) / 1000); });
+  function setBalls(l) { l.forEach((e, i) => { const b = balls[i]; if (!b) return; b.tp = new THREE.Vector3(e[0], e[1], e[2]); b.tq = new THREE.Quaternion(e[3], e[4], e[5], e[6]); }); }
+  // others: inni gracze [{ p: oczy, v: { x, z } }] (u hosta też kopią piłki)
+  function updateBalls(dt, player, playerVel, car, others = []) {
     updateProps(dt, player, playerVel, car);
+    if (ballsRemote) {
+      for (const b of balls) if (b.tp) {
+        if (b.m.position.distanceTo(b.tp) > 3) b.m.position.copy(b.tp); else b.m.position.lerp(b.tp, Math.min(1, dt * 15));
+        b.m.quaternion.slerp(b.tq, Math.min(1, dt * 15));
+      }
+      return;
+    }
+    const kickers = player ? [{ p: player, v: playerVel }, ...others] : others;
     for (const b of balls) {
       const p = b.m.position, v = b.v;
       // dotyk gracza: kopnięcie
-      if (player) {
-        const dx = p.x - player.x, dz = p.z - player.z, d = Math.hypot(dx, dz);
-        if (d < 0.45 && p.y < player.y - 1.2) {
-          const sp = Math.hypot(playerVel.x, playerVel.z);
+      for (const { p: pl, v: pv } of kickers) {
+        const dx = p.x - pl.x, dz = p.z - pl.z, d = Math.hypot(dx, dz);
+        if (d < 0.45 && p.y < pl.y - 1.2) {
+          const sp = Math.hypot(pv.x, pv.z);
           const nx = dx / (d || 1), nz = dz / (d || 1);
-          v.x = nx * Math.max(2, sp * 1.5) + playerVel.x * 0.6; v.z = nz * Math.max(2, sp * 1.5) + playerVel.z * 0.6; v.y = Math.max(v.y, 1.5 + sp * 0.3);
+          v.x = nx * Math.max(2, sp * 1.5) + pv.x * 0.6; v.z = nz * Math.max(2, sp * 1.5) + pv.z * 0.6; v.y = Math.max(v.y, 1.5 + sp * 0.3);
         }
       }
       // uderzenie autem
@@ -679,5 +692,5 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
       if (sp > 0.01) { axis.set(v.z, 0, -v.x).normalize(); q.setFromAxisAngle(axis, sp * dt / BR); b.m.quaternion.premultiply(q); }
     }
   }
-  return { statics, shootables: shoot, updateBalls, setAudio: v => { sfx = v; }, roadPts };
+  return { statics, shootables: shoot, updateBalls, setAudio: v => { sfx = v; }, roadPts, ballState, setBalls, set ballsRemote(b) { ballsRemote = b; } };
 }

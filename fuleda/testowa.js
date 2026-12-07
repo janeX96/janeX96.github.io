@@ -148,10 +148,22 @@ export function buildTestowa({ scene }) {
   };
   const inside = (x, z) => Math.abs(x - C.x) < HALF + 40 && Math.abs(z - C.z) < HALF + 40;
 
-  function update(dt, player, playerVel) {
+  // gra sieciowa: u gościa przedmioty podążają za stanem od hosta
+  let propsRemote = false;
+  const propState = () => props.map(p => { const o = p.m.position, q = p.m.quaternion; return [o.x, o.y, o.z, q.x, q.y, q.z, q.w].map(x => Math.round(x * 1000) / 1000); });
+  function setProps(l) { l.forEach((e, i) => { const p = props[i]; if (!p) return; p.tp = new THREE.Vector3(e[0], e[1], e[2]); p.tq = new THREE.Quaternion(e[3], e[4], e[5], e[6]); }); }
+  function update(dt, player, playerVel, others = []) {
+    if (propsRemote) {
+      for (const p of props) if (p.tp) {
+        if (p.m.position.distanceTo(p.tp) > 3) p.m.position.copy(p.tp); else p.m.position.lerp(p.tp, Math.min(1, dt * 15));
+        p.m.quaternion.slerp(p.tq, Math.min(1, dt * 15));
+      }
+      return;
+    }
+    const kickers = player ? [{ p: player, v: playerVel }, ...others] : others;
     for (const p of props) {
       const o = p.m.position, v = p.v, K = p.K;
-      if (player) {        // kopnięcie (przedmioty mają pozycje względem środka mapy, gracz w układzie świata)
+      for (const { p: player, v: playerVel } of kickers) {        // kopnięcie (przedmioty mają pozycje względem środka mapy, gracz w układzie świata)
         const dx = o.x + C.x - player.x, dz = o.z + C.z - player.z, d = Math.hypot(dx, dz);
         if (d < K.r + .3 && o.y < player.y - 1.1) {
           const sp = Math.hypot(playerVel.x, playerVel.z), nx = dx / (d || 1), nz = dz / (d || 1), k = 1 / Math.sqrt(K.mass);
@@ -178,7 +190,7 @@ export function buildTestowa({ scene }) {
   root.updateMatrixWorld(true);
   const backBtnPos = btnBack.getWorldPosition(new THREE.Vector3());
   return {
-    root, statics, shootables, ground, inside, update, backBtnPos,
+    root, statics, shootables, ground, inside, update, backBtnPos, propState, setProps, set propsRemote(b) { propsRemote = b; },
     spawn: { pos: SPAWN.clone().add(C), yaw: -Math.PI / 2 },
     // obszar NPC w układzie Blendera (x, y = -z) dla fps.js
     area: { x0: C.x - HALF + 5, x1: C.x + HALF - 5, y0: -(C.z + HALF - 5), y1: -(C.z - HALF + 5) },

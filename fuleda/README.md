@@ -10,7 +10,7 @@ i postacie wzorowane na konkretnych osobach. Upewnij się, że te osoby się zga
 ## Wgranie (przez stronę GitHuba)
 
 1. Utwórz nowe repozytorium, np. `fuleda`.
-2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `testowa.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `dzialka.js`, `.nojekyll`, folder `data`.
+2. „Add file” → „Upload files” i przeciągnij **zawartość** tego folderu: `index.html`, `app.js`, `fps.js`, `postacie.js`, `testowa.js`, `car.js`, `okolica.js`, `mieszkanie.js`, `dzialka.js`, `net.js`, `.nojekyll`, folder `data`.
 3. Settings → Pages → Source: „Deploy from a branch”, branch `main`, folder `/ (root)` → Save.
 4. Po kilku minutach strona będzie pod `https://TWOJA-NAZWA.github.io/fuleda/`.
 
@@ -194,3 +194,23 @@ Zdjęcia, z których budowana jest mapa, są w folderze projektu `zdjecia_mapy\`
 - **Komórki** (`okolica.js`, `whiteEnd`): ostatnia komórka w ciągu, od strony tarasu, jest biała z jasnobrązowymi i ciemnymi drzwiami i okienkiem, jak na zdjęciach z tarasu.
 - **Poprawki po zrzutach Janka (6.12.2026, wieczór):** krótszy bok kanapy skrócony (przejście przy kominie), bez kwiatka na podłodze; blat pod oknem lukarny na wysokości stołu (F + 0,78) i głębszy (0,75 m, `SD`); stół prostokątny 0,8 × 1,4 m krótszym bokiem do okna, bez dodatkowego obrusu (był podwójny blat); aneks w kształcie L: blat wzdłuż frontu dochodzi do skosu, drugie ramię wypełnia pas przy lewej ścianie do otworu schodów, zlew w miejscu dawnego słupka (słupek usunięty); cienka drewniana ścianka od podłogi do sufitu na krawędzi otworu schodów, od aneksu do kredensu.
 - **Wnęka i drzwi chowane (6.12.2026):** łazienka wystaje do pokoju; na prawo od jej drzwi wnęka głęboka na 1 m i szeroka na 1,5 m (do drzwi sypialni, `BD`), w niej jasna dwudrzwiowa szafa szeroka na 1 m; ściana sypialni cofnięta o 1 m (y 14,3; `BB`). Ściany z drzwiami mają dwa lica (`PT` = 0,1 m), skrzydła przesuwne chowają się między nimi i oba otwierają się w lewo. Łóżko, stolik i szafki w sypialni przesunięte w głąb.
+
+## Gra ze znajomymi (net.js, 7.12.2026)
+
+Multiplayer dla 2–6 graczy bez własnego serwera: przeglądarki łączą się wprost (WebRTC) przez bibliotekę PeerJS
+(wczytywana z cdn.jsdelivr.net dopiero po kliknięciu, więc gra jednoosobowa działa jak dotąd). Darmowy serwer PeerJS
+(0.peerjs.com) pomaga tylko zestawić połączenie; gdy sieć blokuje połączenie bezpośrednie, PeerJS próbuje swojego serwera TURN.
+
+- **Host**: na ekranie startowym wpisz imię, kliknij „Graj ze znajomymi”, skopiuj link (`…/fuleda/?gra=KOD`) i wyślij znajomym,
+  potem „Wejdź do gry”. Gra trwa, dopóki host ma otwartą kartę; gdy host wyjdzie, goście grają dalej sami.
+- **Goście**: otwierają link, wpisują imię i klikają „Dołącz do gry”.
+- Inni gracze to manekiny z `postacie.js` (losowy wygląd) z imieniem nad głową i bronią; w aucie widać ich Golfa
+  (każdy gracz ma własnego Golfa).
+- Strzały innych graczy słychać z ich miejsca, widać smugę, kurz i dziury. Gracze mają 100 punktów życia
+  (głowa zabija, tułów i kończyny zależnie od broni; granat do 10 m, w aucie połowa obrażeń); po śmierci odrodzenie po 4 s.
+  Trafienie liczy strzelający (gra wśród znajomych). U góry po lewej: kod gry, lista graczy i komunikaty („X zabija: Y”).
+- Postacie NPC (Basia, przechodnie) i fizykę piłek oraz przedmiotów mapy testowej liczy host; goście widzą ich kopie,
+  a ich trafienia, potrącenia i granaty host rozlicza i przypisuje zabójstwa właściwemu graczowi. Butelki, doniczki i puszki
+  pękają/odskakują u wszystkich po trafieniu.
+- Ograniczenia: auto nie potrąca innych graczy; nagranie sceny gra u każdego osobno; przy bardzo restrykcyjnych sieciach
+  (niektóre sieci firmowe/komórkowe) połączenie może się nie udać.

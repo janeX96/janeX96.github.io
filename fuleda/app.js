@@ -6,6 +6,7 @@ import { buildMieszkanie, carveScene, SPLIT } from './mieszkanie.js';
 import { buildDzialka } from './dzialka.js';
 import * as POST from './postacie.js';
 import { buildTestowa, kartkaTestMode, plakatWanted } from './testowa.js';
+import { createNet, roomFromUrl, newRoom, roomLink, MAX_PLAYERS } from './net.js';
 
 const MUTE = new URLSearchParams(location.search).has('cisza');   // ?cisza = bez dźwięku (testy)
 const STARE = new URLSearchParams(location.search).has('stare');  // ?stare = postacie z nagrania w starym wyglądzie (porównanie)
@@ -581,9 +582,11 @@ async function main() {
   };
   const keys = new Set();
   const joy = { x: 0, y: 0 };      // joystick na telefonie
+  let net = null;                  // gra sieciowa (net.js), null = gra jednoosobowa
   function walk(dt) {
     let fw = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - joy.y;
     let st = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + joy.x;
+    if (net?.dead) fw = st = 0;      // martwy gracz leży do odrodzenia
     const mag = Math.min(1, Math.hypot(fw, st));
     let wx = 0, wz = 0;                    // zamierzona prędkość (m/s)
     if (mag > 0.05) {
@@ -609,7 +612,7 @@ async function main() {
     // pod skosami poddasza oczy schodzą niżej (jak przy schylaniu się); w środku skok nie przebija sufitu
     const ceil = mieszkanie.ceilAt(pos.x, -pos.z, feet);
     if (!onGround && vy > 0 && feet + 1.8 > ceil) vy = 0;
-    camera.position.set(pos.x, feet + Math.max(0.9, Math.min(EYE, ceil - feet - 0.15)), pos.z);
+    camera.position.set(pos.x, feet + (net?.dead ? 0.35 : Math.max(0.9, Math.min(EYE, ceil - feet - 0.15))), pos.z);
     camera.rotation.set(pitch + fps.punch.x, yaw + fps.punch.y, 0);   // odrzut nie zmienia celu na stałe
   }
 
@@ -635,6 +638,7 @@ async function main() {
   const fps = createFps({ scene, camera, ground, walk: W, statics, muted: MUTE, shootables: okolica.shootables, area: { x0: -25, x1: 60, y0: -18, y1: 60 } });
   pose(0);
   const car = createCar({ scene, ground, walk: W, fps, golf });
+  const carTemplate = car.root.clone();     // Golf innych graczy (gra sieciowa)
   okolica.setAudio(fps.vehicle);
 
   // ---- TEST MODE: mapa testowa, kartka z przyciskiem na tablicy ogłoszeń i słupek z powrotem
@@ -694,6 +698,7 @@ async function main() {
     hand: keys.has('Space') || touchHand, horn: keys.has('KeyH') || touchHorn,
   });
   function interact() {
+    if (net?.dead) return;
     { const b = przycisk(); if (b) { b.akcja(); return; } }
     if (car.driving || car.near(pos)) { toggleCar(); return; }
     const d = mieszkanie.doors.nearest(pos.x, -pos.z, feet);
@@ -713,14 +718,15 @@ async function main() {
   const canvas = renderer.domElement;
   const fine = matchMedia('(pointer: fine)').matches;
   const lock = () => { if (fine) canvas.requestPointerLock?.()?.catch?.(() => {}); };
-  $('go').onclick = () => {
-    $('start').classList.add('hidden'); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock();
+  const startGame = () => {
+    $('start').classList.add('hidden'); net?.showHud(); $('bar').classList.remove('hidden'); startAudio(); fps.start(); lock();
     if (!fine) {     // telefon: pełny ekran i orientacja pozioma (gdzie przeglądarka na to pozwala)
       document.body.classList.add('touch');
       // iPhone (Safari) nie ma pełnego ekranu dla stron: wtedy po prostu gramy w oknie
       try { const fs = document.documentElement.requestFullscreen?.(); if (fs && fs.then) fs.then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } catch {}
     }
   };
+  $('go').onclick = () => (ROOM && !net ? joinGame() : startGame());
   canvas.addEventListener('click', lock);
   canvas.addEventListener('mousedown', e => {
     if (document.pointerLockElement !== canvas) return;
@@ -850,16 +856,72 @@ async function main() {
       if (b) useHint.textContent = `${fine ? 'E' : '✋'} – ${b.nazwa}`;
       else if (d) useHint.textContent = `${fine ? 'E' : '✋'} – ${d.open ? 'zamknij' : 'otwórz'} drzwi`; }
     fps.update(dt);
-    okolica.updateBalls(dt, car.driving ? null : new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz }, car);
-    if (testMode) testMap.update(dt, new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz });
+    net?.update(dt);
+    const others = net?.host ? net.kickers(dt) : [];
+    okolica.updateBalls(dt, car.driving ? null : new THREE.Vector3(pos.x, feet + EYE, pos.z), { x: hvx, z: hvz }, car, others);
+    if (testMode || net?.host) testMap.update(dt, testMode ? new THREE.Vector3(pos.x, feet + EYE, pos.z) : null, { x: hvx, z: hvz }, others);
     if (!seeking) $('seek').value = t;
     $('time').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     renderer.render(scene, camera);
   });
   window.__dbg = { plakat, przycisk, przenies, get testMode() { return testMode; }, testMap, kartka, aktorzy, pos, audio, jump, car, toggleCar, keys, okolica, mieszkanie, surface, get feet() { return feet; }, get yaw() { return yaw; }, set yaw(v) { yaw = v; }, setView: (x, z, y, p, ref = 0) => { pos.set(x, 0, z); feet = surface(x, z, ref) ?? 0; vy = 0; onGround = true; yaw = y; pitch = p; }, ground, renderer, group, fps, camera };
 
+  // ---- gra sieciowa: host tworzy grę i dostaje link, goście wchodzą przez link ?gra=KOD
+  const ROOM = roomFromUrl();
+  const netCtx = {
+    scene, fps, okolica, testMap, carTemplate,
+    getLocal: () => ({ x: pos.x, feet, z: pos.z, yaw, pitch, driving: car.driving, carPos: car.root.position, carQ: car.root.quaternion }),
+    onDeath() { if (car.driving) toggleCar(); fps.setDriving(true); fps.release(); keys.clear(); },
+    respawn() {
+      if (testMode) { const s = testMap.spawn; pos.set(s.pos.x + (Math.random() - 0.5) * 4, 0, s.pos.z + (Math.random() - 0.5) * 4); }
+      else {      // przy drodze przed domem, w losowym wolnym miejscu
+        for (let i = 0; i < 30; i++) { pos.set(9.4 + (Math.random() - 0.5) * 8, 0, -0.4 + (Math.random() - 0.5) * 3); if (surface(pos.x, pos.z) !== null) break; }
+      }
+      feet = surface(pos.x, pos.z) ?? 0; vy = 0; onGround = true; hvx = hvz = 0; pitch = -0.05;
+      fps.setDriving(false);
+    },
+  };
+  const mpName = $('mpName'), mpInfo = $('mpInfo');
+  mpName.value = localStorage.getItem('fuledaImie') || '';
+  const playerName = () => { const n = mpName.value.trim().slice(0, 16) || `Gracz ${1 + Math.floor(Math.random() * 90)}`; localStorage.setItem('fuledaImie', mpName.value.trim()); return n; };
+  async function joinGame() {
+    $('go').disabled = true; $('go').textContent = 'Łączenie…';
+    try {
+      net = await createNet({ host: false, room: ROOM, name: playerName(), ctx: netCtx, onStatus: t => { mpInfo.textContent = t; } });
+      startGame();
+    } catch (e) {
+      mpInfo.innerHTML = `${e.message}<br><a href="${location.pathname}" style="color:#ffd27a">Graj sam</a>`;
+      $('go').disabled = false; $('go').textContent = 'Spróbuj jeszcze raz';
+    }
+  }
+  if (ROOM) {
+    $('mpHost').classList.add('hidden');
+    mpInfo.textContent = `Dołączasz do gry ${ROOM} (2–${MAX_PLAYERS} graczy).`;
+  } else {
+    $('mpHost').disabled = false;
+    $('mpHost').onclick = async () => {
+      $('mpHost').disabled = true; $('mpHost').textContent = 'Tworzenie gry…';
+      try {
+        let err = null;
+        for (let i = 0; i < 3 && !net; i++) {      // kod zajęty: nowy kod
+          try { net = await createNet({ host: true, room: newRoom(), name: playerName(), ctx: netCtx }); } catch (e) { err = e; }
+        }
+        if (!net) throw err;
+        const link = net.link;
+        mpInfo.innerHTML = `Wyślij znajomym link (do ${MAX_PLAYERS - 1} osób):<br><b id="mpLink">${link}</b><br>` +
+          `<button id="mpCopy">Kopiuj link</button> <span id="mpCopied"></span><br><small>Gra trwa, dopóki masz otwartą tę kartę.</small>`;
+        $('mpCopy').onclick = () => navigator.clipboard?.writeText(link).then(() => { $('mpCopied').textContent = 'skopiowano'; }, () => { $('mpCopied').textContent = 'zaznacz i skopiuj ręcznie'; });
+        $('mpHost').classList.add('hidden');
+        $('go').textContent = 'Wejdź do gry';
+      } catch (e) {
+        mpInfo.textContent = e.message; $('mpHost').disabled = false; $('mpHost').textContent = 'Graj ze znajomymi';
+      }
+    };
+  }
+  window.__dbg.net = () => net;
+
   $('go').disabled = false;
-  $('go').textContent = 'Wejdź na Fuledę';
+  $('go').textContent = ROOM ? 'Dołącz do gry' : 'Wejdź na Fuledę';
 }
 
 main().catch(e => { $('go').textContent = 'Błąd wczytywania: ' + e.message; console.error(e); });
