@@ -5,6 +5,8 @@
 // głazy i zielona łódka na wodzie. Krzewy za białym autem przesunięte w lewo (+x).
 // Współrzędne jak w Blenderze: x wzdłuż domu, y od drogi w głąb (jezioro ma y < -16), h = wysokość. three: z = -y.
 import * as THREE from 'three';
+import { EXT, WARP } from './mieszkanie.js';   // dom dłuższy o EXT w stronę tarasu i głębszy w stronę tyłu: słup, jarzębina i krzewy za tarasem też dalej
+const Q = (x, y) => [x + EXT, WARP(x, y)[1]];   // dawne miejsce za tarasem → nowe
 
 // obszar działki: rdzeń X0..X1 (tu teren ma nowy profil), z boków pasy przejścia do starego terenu
 // (Janek 6.12.2026: działka to pas za samochodami, x 15,6–23,6; kamienne schodki na lewo od drzewa, patrząc od drogi na jezioro, czyli w stronę +x)
@@ -256,7 +258,7 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
   {
     const gh = (x, y) => { const i = cellIdx(x, y); return i >= 0 && grid[i] !== -32768 ? grid[i] / 1000 : 0; };
     // słup i przewody
-    const PX = 13.5, PY = 17.45, PH = 8.2, CONC = M(0x9c9a94, { roughness: 1 });
+    const [PX, PY] = Q(13.5, 17.45), PH = 8.2, CONC = M(0x9c9a94, { roughness: 1 });
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.15, PH, 8), CONC); pole.position.copy(P(PX, PH / 2, PY)); pole.castShadow = true; grp.add(pole); statics.push(pole);
     box(PX - 0.6, PX + 0.6, PH - 0.5, PH - 0.42, PY - 0.04, PY + 0.04, M(0x555555), false);
     block(PX - 0.2, PX + 0.2, PY - 0.2, PY + 0.2);
@@ -266,16 +268,16 @@ export function buildDzialka({ scene, envMeshes, W, grid }) {
       wire(P(PX + dx, PH + dh, PY), P(PX + 30, PH + dh - 0.3, PY - 3 + dx * 2), 0.9);        // wzdłuż drogi
       wire(P(PX + dx, PH + dh, PY), P(PX - 4 + dx, PH + dh, PY + 30), 1.0);                // nad komórkami w głąb wsi
     }
-    wire(P(PX, PH - 1.0, PY), P(11.6, 5.4, 16.2), 0.15);                                  // przyłącze do szczytu domu
+    wire(P(PX, PH - 1.0, PY), P(...((a) => [a[0], 5.4, a[1]])(Q(11.6, 16.2))), 0.15);                                  // przyłącze do szczytu domu
     wire(P(PX, PH - 1.2, PY), P(PX + 3.5, 0.3, PY + 2.5), 0.05);                          // odciąg ukośny do ziemi
     // jarzębina pod tarasem
-    { const x = 15.8, y = 17.6, BARK2 = M(0x6b5a4a, { roughness: 1 }), LF = M(0x52782f, { roughness: 1 }), BER = M(0xe0661c, { roughness: 0.6 });
+    { const [x, y] = Q(15.8, 17.6), BARK2 = M(0x6b5a4a, { roughness: 1 }), LF = M(0x52782f, { roughness: 1 }), BER = M(0xe0661c, { roughness: 0.6 });
       const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 3.2, 7), BARK2); tr.position.copy(P(x, 1.6, y)); tr.castShadow = true; grp.add(tr); statics.push(tr);
       for (let k = 0; k < 6; k++) { const a = k / 6 * 6.28, r = k ? 1.0 : 0; const b = new THREE.Mesh(new THREE.IcosahedronGeometry(k ? 1.0 : 1.3, 1), LF); b.position.copy(P(x + Math.cos(a) * r, 3.6 + (k % 2) * 0.5, y + Math.sin(a) * r)); b.scale.y = 0.75; b.castShadow = true; grp.add(b); }
       for (let k = 0; k < 40; k++) { const a = Math.random() * 6.28, r = 0.6 + Math.random() * 1.3; const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 4), BER); b.position.copy(P(x + Math.cos(a) * r, 3.0 + Math.random() * 1.4, y + Math.sin(a) * r)); grp.add(b); }
       block(x - 0.25, x + 0.25, y - 0.25, y + 0.25); }
-    { const BERB = M(0x7a2430, { roughness: 1 }); for (const [x, y, r] of [[12.5, 17.9, 0.55], [13.0, 18.2, 0.45]]) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), BERB); b.position.copy(P(x, r * 0.8, y)); b.scale.y = 0.8; b.castShadow = true; grp.add(b); block(x - r * 0.7, x + r * 0.7, y - r * 0.7, y + r * 0.7); }
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.2, 8), M(0x2c4a2a, { roughness: 1 })); sp.position.copy(P(12.0, 1.2, 17.5)); sp.castShadow = true; grp.add(sp); block(11.8, 12.2, 17.3, 17.7); }
+    { const BERB = M(0x7a2430, { roughness: 1 }); for (const [x, y, r] of [[...Q(12.5, 17.9), 0.55], [...Q(13.0, 18.2), 0.45]]) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), BERB); b.position.copy(P(x, r * 0.8, y)); b.scale.y = 0.8; b.castShadow = true; grp.add(b); block(x - r * 0.7, x + r * 0.7, y - r * 0.7, y + r * 0.7); }
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.6, 2.2, 8), M(0x2c4a2a, { roughness: 1 })); const [sx, sy] = Q(12.0, 17.5); sp.position.copy(P(sx, 1.2, sy)); sp.castShadow = true; grp.add(sp); block(sx - 0.2, sx + 0.2, sy - 0.2, sy + 0.2); }
   }
   return { statics, height: hAt };
 }

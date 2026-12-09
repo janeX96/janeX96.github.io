@@ -178,6 +178,7 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
     // blokada w siatce chodzenia (obrócony prostokąt)
     for (let lx = -len / 2 - 0.2; lx <= len / 2 + 0.2; lx += 0.2) for (let lz = -wid / 2 - 0.2; lz <= wid / 2 + 0.2; lz += 0.2) block.circle(...toWorld(lx, lz), 0.1);
     footprints.push({ cx, cy, len, wid, rot, front, toWorld, autoFence });
+    return grp;
   }
 
   // ciąg komórek gospodarczych: niskie, połączone murowane boksy z drzwiami co kilka metrów i czasem małym okienkiem, dach z papy
@@ -250,7 +251,7 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
         face(new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.26), frameWhite), wx, fl + 1.6).position.z += 0.005;
       }
       // podest i stopień przed drzwiami
-      for (const [d0, d1, hh] of [[0, 0.45, LIFT], [0.45, 0.8, LIFT / 2]]) {
+      for (const [d0, d1, hh] of LIFT > 0 ? [[0, 0.45, LIFT], [0.45, 0.8, LIFT / 2]] : []) {
         const s = new THREE.Mesh(new THREE.BoxGeometry(1.3, hh + 0.1, d1 - d0), stepM); s.position.set(dx, base + (hh - 0.1) / 2, -(Y + (d0 + d1) / 2)); s.castShadow = s.receiveShadow = true; scene.add(s); statics.push(s);
       }
       // altanka: dwa słupki, belki i daszek z desek nad drzwiami (wyżej o LIFT, słupki dłuższe)
@@ -263,7 +264,10 @@ export function buildOkolica({ scene, ground, block, grassMat, gravelTex }) {
       block.circle(dx + 1.8, Y + 0.3, 0.3);
       houses.push({ door: new THREE.Vector3(dx, base, -(Y + 0.85)), out: new THREE.Vector3(0, 0, -1) });
     } }
-  house({ cx: 46.2, cy: 21.2, len: 13.5, wid: 10, rot: -0.1, H: 5.4, roofC: 0x6a3a2a, mixed: true, autoFence: false });  // dom szeregowy drewniano-murowany
+  { const len = 13.5, hg = house({ cx: 46.2, cy: 21.2, len, wid: 10, rot: -0.1, H: 5.4, roofC: 0x6a3a2a, mixed: true, autoFence: false });  // dom szeregowy drewniano-murowany
+    // Janek 9.12.2026: w szczycie od strony tarasu kwadratowe okno, prawie na środku, trochę na lewo (patrząc z tarasu)
+    const gw = (w, h, m, dx) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); o.position.set(-len / 2 - dx, 2.3, -1.1); o.rotation.y = -Math.PI / 2; hg.add(o); };
+    gw(1.2, 1.2, frameBrown, 0.025); gw(1.0, 1.0, winLit, 0.03); }
   fence([[34.6, 6.9], [32.9, 17.0], [39.4, 18.3]]); fence([[34.6, 6.9], [53, 8.4]]);                    // ogrodzenie ogródka przed nim
   // Janek 7.12.2026: działka z domem-altaną, ogródek i plac zabaw przesunięte o 3 m w prawo (+x): przejście przy komórkach
   fence([[8.2, 33.0], [-1.2, 46.3]]);                                                                   // płot (siatka) od sadu

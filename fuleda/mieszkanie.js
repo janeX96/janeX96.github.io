@@ -23,8 +23,45 @@ const TER = { cx: 13.3, dx: 0.5, cy: 12.1, dy: 1.8 };   // taras: cięcia (w prz
 const BX = 7.6;                                  // ściana łazienka / sypialnia na poddaszu
 const BB = 14.3, PT = 0.1;                       // ściana sypialni cofnięta o 1 m (wnęka 1,5 m z szafą 1 m przy łazience, Janek 6.12.2026); grubość ścian z drzwiami chowanymi
 const BD = [BX + 1.5, BX + 2.5];                 // drzwi do sypialni: 1,5 m od ściany łazienki
-export const LIFT = 0.5;                        // cały budynek stoi na podmurówce 0,5 m (Janek 7.12.2026): grupa mieszkania, światła, drzwi i sufity wyżej o LIFT
+export const LIFT = 0;                          // budynek na gruncie (Janek 9.12.2026: podmurówka tylko pod tarasem); dawniej 0,5 m podniesienia całego bliźniaka
 export const SPLIT = F - 0.6 + LIFT;                   // stopy wyżej niż to = poziom poddasza
+// Janek 9.12.2026: cały budynek dłuższy o EXT w stronę tarasu. Wszystko budujemy w dawnych współrzędnych, a potem przesuwamy:
+// co leży za EXS (szczyt, taras, meble przy szczycie) o EXT w +x, a ściany, podłogi, belki i dach przechodzące przez EXS się rozciągają.
+export const EXT = 1.5, EXS = 10.75, EXF = 9.95;          // przesunięcie, linia cięcia (na krawędzi komórek siatki), meble ze środkiem za EXF jadą ze szczytem
+export const WX = x => x > EXS ? x + EXT : x;            // tylko oś x wnętrza (bez pogłębienia)
+// Janek 9.12.2026 (2): cały dom głębszy o EYT w stronę tyłu (tam, gdzie spada dach). Za EYS (tuż za ścianą sypialni) aż do tylnej
+// ściany (EYB) wszystko rozciągnięte w y o EYK, dalej przesunięte o EYT; połać dachu zostaje płaska (mniej stroma), sufit pod nią też.
+export const EYT = 1.0, EYS = 14.5, EYB = 16.6, EYK = (EYB + EYT - EYS) / (EYB - EYS);
+// pasy, w których przesuwamy świat (dawne współrzędne): x-owe przesunięcie w pasie y BANDY, trawnik za tarasem (RAMPX) ściśnięty;
+// y-owe w pasie x YBX, za domem (YRAMP: ścieżka i trawa) ściśnięte, żeby komórki i dalsza okolica zostały na miejscu
+const BANDY = [5.2, 17.2], RAMPX = [15.0, 18.2], YBX = [-7.5, 18.6], YRAMP = [17.9, 21.0];
+const lin = (v, a0, a1, b0, b1) => b0 + (v - a0) * (b1 - b0) / (a1 - a0);
+function wX(x, y) {
+  if (y < BANDY[0] || y > BANDY[1] || x <= EXS) return x;
+  if (x <= RAMPX[0]) return x + EXT;
+  return x < RAMPX[1] ? lin(x, RAMPX[0], RAMPX[1], RAMPX[0] + EXT, RAMPX[1]) : x;
+}
+function uX(x, y) {
+  if (y < BANDY[0] || y > BANDY[1] || x <= EXS) return x;
+  if (x <= EXS + EXT) return EXS - 0.01;
+  if (x <= RAMPX[0] + EXT) return x - EXT;
+  return x < RAMPX[1] ? lin(x, RAMPX[0] + EXT, RAMPX[1], RAMPX[0], RAMPX[1]) : x;
+}
+function wY(x, y) {
+  if (x < YBX[0] || x > YBX[1] || y <= EYS) return y;
+  if (y <= EYB) return EYS + (y - EYS) * EYK;
+  if (y <= YRAMP[0]) return y + EYT;
+  return y < YRAMP[1] ? lin(y, YRAMP[0], YRAMP[1], YRAMP[0] + EYT, YRAMP[1]) : y;
+}
+function uY(x, y) {
+  if (x < YBX[0] || x > YBX[1] || y <= EYS) return y;
+  if (y <= EYB + EYT) return EYS + (y - EYS) / EYK;
+  if (y <= YRAMP[0] + EYT) return y - EYT;
+  return y < YRAMP[1] ? lin(y, YRAMP[0] + EYT, YRAMP[1], YRAMP[0], YRAMP[1]) : y;
+}
+export const WARP = (x, y) => [wX(x, y), wY(x, y)];                  // dawny punkt świata (x, y Blendera) → nowy
+export const UNWARP = (x, y) => { const yy = uY(x, y); return [uX(x, yy), yy]; };
+export const WARP_REGION = [-7.5, Math.max(YBX[1], RAMPX[1]), BANDY[0], YRAMP[1]];
 
 const inStair = (x, y) => x > SX[0] - 0.05 && x < SX[1] + 0.05 && y > 9.25 && y < ST[1] + 0.05;
 const roofLine = y => Math.min(5.85, 3.68 + (y - 6.5) * 0.89, 3.88 + (16.2 - y) * 0.89);   // kilka cm pod połacią dachu
@@ -133,6 +170,8 @@ function fixSceneShell(meshes) {
   // okno parteru w szczycie (obok tarasu): szyba sceny zastąpiona, rama sceny zaczyna się na nowym parapecie (1,75 m)
   // świecąca szyba sceny w otworze drzwi tarasowych zasłaniała go po otwarciu (pomarańczowa płaszczyzna)
   for (const m of by('M_glasslit2')) n += triLoop(m, (x, h, y) => x > 11.45 && x < 11.65 && y > 10.85 && y < 11.85 && h > 3.2 && h < 5.45);
+  // Janek 9.12.2026: w progu otwartych drzwi tarasowych stał kawałek ściany z bali (0,5 m nad podłogą): usunięty
+  for (const m of [...by('M_logs'), ...by('M_cream')]) n += triLoop(m, (x, h, y) => x > 11.45 && x < 11.65 && y > 10.88 && y < 11.82 && h > 3.26 && h < 3.86);
   for (const m of by('M_glass_dimlit')) n += triLoop(m, (x, h, y) => x > 11.49 && x < 11.57 && y > 7.85 && y < 9.05 && h > 1.1 && h < 2.5);
   for (const m of by('M_white')) n += remap(m,
     vs => vs.every(([x, h, y]) => x > 11.52 && x < 11.8 && y > 7.75 && y < 9.15 && h > 1.05 && h < 2.45),
@@ -218,6 +257,27 @@ export function carveScene(meshes) {
 
 export function buildMieszkanie({ scene, setCells, blockCells }) {
   const statics = [], grp = new THREE.Group(); grp.position.y = LIFT; scene.add(grp);
+  let pictureL = null, forestL = null;
+  // siatka chodzenia w nowych współrzędnych (EXT): pojedyncze komórki (podłogi, ściany, skosy) za EXS przesunięte, a kolumna tuż
+  // przed EXS powielona w powstałą przerwę; prostokąty mebli przesunięte całe, jeśli ich środek jest za EXF
+  const setCells0 = setCells, blockCells0 = blockCells, CC = 0.25, NREP = Math.round(EXT / CC);
+  // (pogłębienie: obraz komórki w y to przedział [wY(dół), wY(góra)], zapisujemy wszystkie komórki, których środki w nim leżą)
+  void NREP;
+  const exLo = a => a >= EXS - 1e-9 ? a + EXT : a;
+  const centers = (a, b) => { const out = []; for (let c = Math.ceil((a - CC / 2) / CC - 1e-9) * CC + CC / 2; c < b - 1e-9; c += CC) out.push(c); return out; };
+  const perCell = (x, y, fn) => {
+    const xs = centers(exLo(x - CC / 2), exLo(x + CC / 2)), ys = centers(wY(x, y - CC / 2), wY(x, y + CC / 2));
+    for (const X of xs) for (const Y of ys) fn(X, Y);
+  };
+  const rectMove = (x0, x1, y0, y1) => { const dx = (x0 + x1) / 2 > EXF ? EXT : 0, cy = (y0 + y1) / 2, dy = wY((x0 + x1) / 2, cy) - cy; return [x0 + dx, x1 + dx, y0 + dy, y1 + dy]; };
+  setCells = (x0, x1, y0, y1, h, lvl = 0) => {
+    if (x0 === x1 && y0 === y1) return perCell(x0, y0, (X, Y) => setCells0(X, X, Y, Y, h, lvl));
+    setCells0(exLo(x0), exLo(x1), wY(x0, y0), wY(x0, y1), h, lvl);
+  };
+  blockCells = (x0, x1, y0, y1, lvl = 0) => {
+    if (x0 === x1 && y0 === y1) return perCell(x0, y0, (X, Y) => blockCells0(X, X, Y, Y, lvl));
+    const [a, b, c, d] = rectMove(x0, x1, y0, y1); blockCells0(a, b, c, d, lvl);
+  };
   const P = (x, h, y) => new THREE.Vector3(x, h, -y);
   const tex = (w, h, draw, rx = 1, ry = 1) => {
     const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
@@ -571,10 +631,11 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     box(11.42, 11.52, F + 1.2, F + 1.45, 9.7, 9.8, PINE, false);
     { const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.17, 0.2, 16, 1, true), new THREE.MeshStandardMaterial({ color: 0xf0e080, emissive: 0xffd050, emissiveIntensity: 0.8, side: THREE.DoubleSide })); sh.position.copy(P(11.32, F + 1.55, 9.75)); grp.add(sh); }
     light(11.2, F + 1.55, 9.6, 0xffd890, 1.2, 4);
-    // duża biała lampa wisząca nad kanapą
-    cyl(10.55, 9.1, F + 2.05, ceilAt(10.55, 9.1), 0.006, BLACK);
-    { const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.25, 0.42, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2dc, emissiveIntensity: 0.9, side: THREE.DoubleSide })); sh.position.copy(P(10.55, F + 1.88, 9.1)); grp.add(sh); }
-    light(10.55, F + 1.7, 9.1, 0xfff0dc, 1.6, 6);
+    // duża biała lampa wisząca: nad stołem (Janek 9.12.2026, wcześniej nad kanapą)
+    { const LX_ = 9.15, LY_ = 8.45;
+      cyl(LX_, LY_, F + 2.05, ceilAt(LX_, LY_), 0.006, BLACK);
+      const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.25, 0.42, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff2dc, emissiveIntensity: 0.9, side: THREE.DoubleSide })); sh.position.copy(P(LX_, F + 1.88, LY_)); grp.add(sh);
+      light(LX_, F + 1.7, LY_, 0xfff0dc, 1.6, 6); }
   }
   // biurko z laptopem i niebieskie krzesła przy tylnej ścianie (zdjęcie od strony telewizora)
   { const D = [10.35, 11.35, 12.3, 12.95];
@@ -622,7 +683,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     box(BX - 0.04, BX - 0.012, F + 1.62, F + 1.66, 13.55, 14.25, M(0x2a9a98, { roughness: 0.4 }), false);   // turkusowy wieszak
   }
   // sypialnia: dwa łóżka, stolik na kółkach, szafa z półkami pod skosem; drzwi przesuwne
-  for (const [x0, x1, y0, y1] of [[BX + 0.05, BX + 0.95, BB + PT + 0.05, 16.15], [8.9, 10.75, 15.2, 16.25]]) { box(x0, x1, F, F + 0.3, y0, y1, LIGHTWOOD); box(x0 + 0.03, x1 - 0.03, F + 0.3, F + 0.48, y0 + 0.03, y1 - 0.03, M(0xf2f0ea)); }
+  for (const [x0, x1, y0, y1] of [[BX + 0.05, BX + 0.95, BB + PT + 0.05, 16.15], [9.0, 10.8, 15.2, 16.25]]) { box(x0, x1, F, F + 0.3, y0, y1, LIGHTWOOD); box(x0 + 0.03, x1 - 0.03, F + 0.3, F + 0.48, y0 + 0.03, y1 - 0.03, M(0xf2f0ea)); }
   // pościel jak na zdjęciach: kremowa w czerwone zawijasy, z pasami czerwieni, brązu i pomarańczu; drugie łóżko z żółtą narzutą
   { const duvet = tex(256, 256, (c, w, h) => { c.fillStyle = '#f0d8c8'; c.fillRect(0, 0, w, h);
       c.lineWidth = 3; for (let i = 0; i < 14; i++) { c.strokeStyle = i % 3 ? '#c8303a' : '#a86a3a'; c.beginPath(); const x = Math.random() * w * 0.6, y = Math.random() * h; c.arc(x, y, 8 + Math.random() * 18, Math.random() * 3, 3 + Math.random() * 3); c.stroke(); }
@@ -630,9 +691,9 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     const DUV = new THREE.MeshStandardMaterial({ map: duvet, roughness: 1 }), PIL = new THREE.MeshStandardMaterial({ map: duvet, roughness: 1 });
     const dv = box(BX + 0.1, BX + 0.92, F + 0.48, F + 0.62, 14.9, 16.12, DUV, false); dv.rotation.z = 0.04;
     for (const [y, r] of [[14.67, 0.2], [14.85, -0.25]]) { const pl = box(BX + 0.15, BX + 0.75, F + 0.48, F + 0.64, y - 0.17, y + 0.17, PIL, false); pl.rotation.y = r; }
-    box(8.95, 10.7, F + 0.48, F + 0.53, 15.25, 16.2, M(0xd8b030, { roughness: 1 }), false);                   // żółta narzuta
+    box(9.05, 10.75, F + 0.48, F + 0.53, 15.25, 16.2, M(0xd8b030, { roughness: 1 }), false);                   // żółta narzuta
     const stripes = tex(64, 64, (c, w, h) => { for (let x = 0; x < w; x += 8) { c.fillStyle = ['#c02a20', '#e8a030', '#5a2010', '#d84a20'][x / 8 % 4]; c.fillRect(x, 0, 8, h); } });
-    box(8.62, 9.02, F, F + 0.42, 14.55, 14.95, new THREE.MeshStandardMaterial({ map: stripes, roughness: 1 }));    // pufa w pasy
+    box(BX + 1.05, BX + 1.45, F, F + 0.42, 14.55, 14.95, new THREE.MeshStandardMaterial({ map: stripes, roughness: 1 }));    // pufa w pasy
     // okno dachowe nad łóżkiem (w skosie od tyłu), w jasnej drewnianej obudowie
     const sky = (x0, x1, y0, y1) => { const pos = [], c = (x, y) => [x, ceilAt(x, y) - 0.012, -y];
       pos.push(...c(x0, y0), ...c(x1, y0), ...c(x1, y1), ...c(x0, y0), ...c(x1, y1), ...c(x0, y1));
@@ -640,9 +701,8 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
       grp.add(new THREE.Mesh(g, GLASS));
       for (const x of [x0 - 0.04, x1 + 0.04]) beam(P(x, ceilAt(x, y0) - 0.06, y0), P(x, ceilAt(x, y1) - 0.06, y1), 0.08, 0.12, LIGHTWOOD);
       for (const y of [y0, y1]) beam(P(x0 - 0.08, ceilAt(x0, y) - 0.06, y), P(x1 + 0.08, ceilAt(x1, y) - 0.06, y), 0.08, 0.12, LIGHTWOOD); };
-    sky(8.75, 9.4, 14.5, 15.4);
+    sky(9.3, 9.95, 14.5, 15.4);
   }
-  box(10.15, 10.7, F + 0.08, F + 0.6, 14.5, 15.05, LIGHTWOOD); for (const [x, y] of [[10.2, 14.55], [10.65, 14.55], [10.2, 15.0], [10.65, 15.0]]) cyl(x, y, F, F + 0.08, 0.035, BLACK);
   for (let y = 14.45; y < 16.0; y += 0.55) box(10.8, 11.5, F, Math.min(F + 1.9, ceilAt(11, y + 0.5) - 0.05), y, Math.min(16.25, y + 0.5), CAB);
 
   // ---- parter (mieszkanie za prawymi drzwiami): kuchnia, salon, sypialnia
@@ -694,7 +754,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     // bez balustrady przy schodach (prośba Janka): od pokoju otwór osłania kredens
     // listwy przypodłogowe (ciemne drewno)
     const SK = M(0x5a3a24, { roughness: 0.7 });
-    const skirt = (axis, k, a, b, side) => axis === 'x' ? box(k + side * 0.015 - 0.008, k + side * 0.015 + 0.008, F, F + 0.08, a, b, SK, false) : box(a, b, F, F + 0.08, k + side * 0.015 - 0.008, k + side * 0.015 + 0.008, SK, false);
+    const skirt = (axis, k, a, b, side) => { const o = axis === 'x' ? box(k + side * 0.015 - 0.008, k + side * 0.015 + 0.008, F, F + 0.08, a, b, SK, false) : box(a, b, F, F + 0.08, k + side * 0.015 - 0.008, k + side * 0.015 + 0.008, SK, false); o.userData.stretch = true; return o; };
     skirt('x', X1, 9.15, 10.9, -1); skirt('x', X1, 11.8, BB, -1); skirt('y', BATH, 7.45, BX, -1); skirt('y', BB, BX + 1.03, BD[0], -1); skirt('y', BB, BD[1], 11.5, -1); skirt('x', BX, BATH, BB, 1);
     skirt('x', SX[0], 8.1, 9.3, 1); skirt('y', BATH, 5.3, 6.55, -1);
     skirt('x', BX, BB + PT, 16.0, 1); skirt('y', BB + PT, BX, BD[0], 1); skirt('y', BB + PT, BD[1], X1, 1); skirt('x', BX, BATH, 15.8, -1);
@@ -716,10 +776,10 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     });
     const picture = (x, h, y, w, hh, rot, mat) => {
       const fr = new THREE.Mesh(new THREE.BoxGeometry(w + 0.08, hh + 0.08, 0.03), CAB); const pic = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), mat);
-      const g = new THREE.Group(); g.add(fr); pic.position.z = 0.016; g.add(pic); g.position.copy(P(x, h, y)); g.rotation.y = rot; grp.add(g);
+      const g = new THREE.Group(); g.add(fr); pic.position.z = 0.016; g.add(pic); g.position.copy(P(x, h, y)); g.rotation.y = rot; grp.add(g); return g;
     };
     picture((CH[0] + CH[1]) / 2, F + 1.55, CH[2] - 0.02, 0.9, 0.65, 0, lake);   // na kominie, od strony stołu
-    picture(10.85, F + 1.4, BB - 0.02, 1.0, 0.7, 0, forest);                   // nad kanapą morską
+    pictureL = picture; forestL = forest;                                      // obraz nad kanapą morską: po przesunięciu (niżej)
     picture(SX[0] + 0.02, FG + 2.25, 11.4, 0.6, 0.45, Math.PI / 2, flowers);   // na klatce schodowej
     picture(BX + 0.02, F + 1.1, 14.9, 0.8, 0.55, Math.PI / 2, lake);     // nad łóżkiem w sypialni
     // rośliny w doniczkach
@@ -786,7 +846,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   B1(8.75, 9.55, 7.78, 9.2); B1(8.2, 8.64, 8.28, 8.72); B1(9.66, 10.1, 8.28, 8.72); B1(8.9, 9.4, 9.3, 9.75); B1(DORMER[0], DORMER[1], DY, DY + SD); B1(CH[0], CH[1], CH[2], CH[3]);
   B1(10.7, 11.5, 8.1, 10.45); B1(10.05, 10.7, 9.65, 10.45); B1(10.35, 11.0, 7.55, 8.05); B1(10.35, 11.35, 12.3, 12.95); B1(9.75, 10.25, 12.35, 12.85); B1(10.6, 11.1, 11.7, 12.2);
   B1(LX, LX + 0.97, BATH, 14.3); B1(LX, LX + 0.5, 14.5, 15.15); B1(LX, LX + 0.6, 15.3, 15.75); B1(BX - 0.12, BX, 14.45, 15.0);
-  B1(BX + 0.05, BX + 0.95, 14.45, 16.15); B1(8.9, 10.75, 15.2, 16.25); B1(10.15, 10.7, 14.5, 15.05); B1(8.62, 9.02, 14.55, 14.95); B1(10.8, 11.5, 14.45, 16.25);
+  B1(BX + 0.05, BX + 0.95, 14.45, 16.15); B1(9.0, 10.8, 15.2, 16.25); B1(BX + 1.05, BX + 1.45, 14.55, 14.95); B1(10.8, 11.5, 14.45, 16.25);
   // taras na piętrze (dłuższy o 1,8 m i szerszy o 0,5 m): wyjście przez drzwi przeszklone, balustrada dookoła
   fill(1, 11.75, 14.25, 10.25, 16.5, 3.25);
   // ---- taras według zdjęć: deski kompozytowe (brązowe, ryflowane), balustrada z sosnowych słupków i trzech desek,
@@ -855,7 +915,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     doors.push(d); return d;
   }
   function leafDoor({ hinge, base, w, h = 2.02, mat = DOORWOOD, glassPane = false, ...o }) {
-    const pivot = new THREE.Group(); pivot.position.copy(P(hinge[0], base, hinge[1])); grp.add(pivot);
+    const pivot = new THREE.Group(); pivot.userData.door = true; pivot.position.copy(P(hinge[0], base, hinge[1])); grp.add(pivot);
     const leaf = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.045), mat); leaf.position.set(w / 2, h / 2, 0); leaf.castShadow = true; pivot.add(leaf);
     if (glassPane) { const gpn = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.2, h - 0.35), GLASS); gpn.position.set(w / 2, h / 2 + 0.05, 0.026); pivot.add(gpn); const g2 = gpn.clone(); g2.position.z = -0.026; g2.rotation.y = Math.PI; pivot.add(g2); }
     else if (!o.slide) { const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M(0xc0c4c8, { metalness: 0.8, roughness: 0.3 })); knob.position.set(w - 0.08, 1.0, 0.04); pivot.add(knob); const k2 = knob.clone(); k2.position.z = -0.04; pivot.add(k2); }
@@ -864,7 +924,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   // kąt skrzydła w Blenderze (od osi +x, przeciwnie do zegara) = rotation.y w three.js
   // 1) lewe drzwi wejściowe ze sceny: zawias przy lewej ościeżnicy, otwierają się na zewnątrz do wnęki
   if (sceneLeaf) {
-    const pivot = new THREE.Group(); pivot.position.copy(P(sceneLeaf.hinge[0], 0, sceneLeaf.hinge[1])); grp.add(pivot);
+    const pivot = new THREE.Group(); pivot.userData.door = true; pivot.position.copy(P(sceneLeaf.hinge[0], 0, sceneLeaf.hinge[1])); grp.add(pivot);
     sceneLeaf.mesh.geometry.rotateY(-sceneLeaf.phi0); pivot.add(sceneLeaf.mesh);                    // skrzydło zamknięte leży wzdłuż +x
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M(0xc0c4c8, { metalness: 0.8, roughness: 0.3 }));
     for (const z of [0.06, -0.06]) { const kb = knob.clone(); kb.position.set(sceneLeaf.width - 0.09, FG + 1.0, z); pivot.add(kb); }
@@ -877,7 +937,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   leafDoor({ name: 'sypialnia na dole', hinge: [6.475, 14.52], base: FG, w: 0.71, level: 0, rot0: Math.PI / 2, rot1: Math.PI - 0.06, cells: [6.25, 6.5, 14.5, 15.25] });
   // 4) poddasze: łazienka i sypialnia (przesuwne), taras
   leafDoor({ name: 'łazienka', hinge: [6.55, BATH + PT / 2], base: F, w: 0.9, slide: [-0.86, 0], level: 1, cells: [6.5, 7.5, 13.25, 13.5] });
-  leafDoor({ name: 'sypialnia', hinge: [BD[0], BB + PT / 2], base: F, w: 1.0, slide: [-0.96, 0], level: 1, cells: [9.0, 10.0, 14.25, 14.5], open: true });
+  leafDoor({ name: 'sypialnia', hinge: [BD[0], BB + PT / 2], base: F, w: 1.0, slide: [-0.96, 0], level: 1, cells: [BD[0] - 0.1, BD[1] - 0.1, 14.25, 14.5], open: true });
   leafDoor({ name: 'taras', hinge: [X1 - 0.02, 10.9], base: F, w: 0.9, h: 2.06, rot0: Math.PI / 2, rot1: Math.PI / 2 - 1.35, level: 1, cells: [11.5, 11.75, 11.0, 11.75], mat: M(0xf4f4f2, { roughness: 0.4 }), glassPane: true });
 
   const place = d => {
@@ -912,5 +972,51 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     if (x > 5.1 && x < 7.6 && y < 9.3) return F + LIFT;
     return CG + LIFT;
   };
-  return { statics, lights, doors: doorApi, ceilAt: ceilFor };
+  // ---- przesunięcie szczytu o EXT (Janek 9.12.2026): ściany, podłogi, sufity, belki i listwy przechodzące przez EXS się rozciągają,
+  // meble i drobne rzeczy jadą całe (środek za EXF), drzwi i światła też
+  {
+    const v = new THREE.Vector3(), bb = new THREE.Box3(), inv = new THREE.Matrix4();
+    grp.updateMatrixWorld(true);
+    for (const o of [...grp.children]) {
+      bb.setFromObject(o); if (bb.isEmpty()) continue;
+      const yMin = -bb.max.z, yMax = -bb.min.z, cx = (bb.min.x + bb.max.x) / 2, cy = (yMin + yMax) / 2;
+      const structural = o.isMesh && !o.isInstancedMesh && (o.userData.stretch || o.geometry.type === 'BufferGeometry' || Math.max(bb.max.x - bb.min.x, yMax - yMin) >= 1.9);
+      if (structural && ((bb.min.x < EXS - 1e-4 && bb.max.x > EXS + 1e-4) || yMax > EYS + 1e-4)) {
+        o.geometry = o.geometry.clone(); const pa = o.geometry.attributes.position; inv.copy(o.matrixWorld).invert();
+        for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); const y0 = -v.z; let ch = false;
+          if (v.x > EXS + 1e-4) { v.x += EXT; ch = true; } const y1 = wY(v.x, y0); if (y1 !== y0) { v.z = -y1; ch = true; }
+          if (ch) { v.applyMatrix4(inv); pa.setXYZ(i, v.x, v.y, v.z); } }
+        pa.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); o.geometry.computeVertexNormals?.();
+        continue;
+      }
+      if (structural && bb.min.x >= EXS - 1e-4) { o.position.x += EXT; continue; }
+      const dx = (o.userData.door ? o.position.x > EXS : cx > EXF) ? EXT : 0, dy = wY(cx, cy) - cy;
+      o.position.x += dx; o.position.z -= dy;
+    }
+    for (const l of lights) { const y = -l.position.z; if (l.position.x > EXF) l.position.x += EXT; l.position.z = -wY(l.position.x, y); }
+    for (const d of doors) {
+      d.p0 = d.pivot.position.clone();
+      const c = d.cells, nx = c[0] >= EXS - 1e-6 ? EXT : 0, y0 = wY(c[0], c[2]), y1 = wY(c[0], c[3]);
+      d.cells = [c[0] + nx, c[1] + nx, Math.round(y0 * 4) / 4, Math.max(Math.round(y1 * 4) / 4, Math.round(y0 * 4) / 4 + 0.25)]; d.c.x += nx; d.c.y = wY(d.c.x, d.c.y);
+    }
+  }
+  // ---- nowe rzeczy już w nowych współrzędnych (X1N = ściana od tarasu)
+  {
+    const X1N = X1 + EXT;
+    // mała kanapa w kolorze morskim w rogu przy wejściu do sypialni, pod ścianą sypialni (Janek 9.12.2026)
+    const K = [BD[1] + 0.3, BD[1] + 1.85, BB - 0.82, BB - 0.01];
+    box(K[0], K[1], F, F + 0.1, K[2] + 0.05, K[3] - 0.05, M(0x3a2a1e, { roughness: 0.6 }), false);                 // nóżki / cokół
+    box(K[0] + 0.14, K[1] - 0.14, F + 0.1, F + 0.42, K[2], K[3] - 0.16, SEA);                                     // siedzisko
+    box(K[0], K[1], F + 0.1, F + 0.82, K[3] - 0.18, K[3], SEA);                                                   // oparcie
+    for (const x of [K[0], K[1] - 0.14]) box(x, x + 0.14, F + 0.1, F + 0.6, K[2], K[3], SEA);                    // boki
+    for (const x of [K[0] + 0.16, (K[0] + K[1]) / 2 + 0.01]) box(x, x + (K[1] - K[0]) / 2 - 0.17, F + 0.42, F + 0.5, K[2] + 0.04, K[3] - 0.2, SEA, false);   // poduchy
+    blockCells0(K[0] + 0.01, K[1] - 0.01, K[2] + 0.01, K[3], 1);
+    // obraz z lasem nad nią, mniejszy
+    if (pictureL) pictureL((K[0] + K[1]) / 2, F + 1.35, BB - 0.02, 0.62, 0.42, 0, forestL);
+    // stolik nocny przy drugim łóżku (pod skosem)
+    { const ny = wY(11, 15.7); box(10.88, 11.4, F + 0.08, F + 0.55, ny - 0.26, ny + 0.26, LIGHTWOOD); for (const [x, y] of [[10.93, ny - 0.21], [11.35, ny - 0.21], [10.93, ny + 0.21], [11.35, ny + 0.21]]) cyl(x, y, F, F + 0.08, 0.035, BLACK);
+      blockCells0(10.89, 11.39, ny - 0.25, ny + 0.25, 1); }
+    void X1N;
+  }
+  return { statics, lights, doors: doorApi, ceilAt: (x, y, feet) => { const yy = uY(x, y); return ceilFor(x > EXS + EXT ? x - EXT : x > EXS ? EXS - 0.01 : x, yy, feet); }, group: grp };
 }
