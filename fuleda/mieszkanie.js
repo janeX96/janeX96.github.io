@@ -66,6 +66,11 @@ export const WARP_REGION = [-7.5, Math.max(YBX[1], RAMPX[1]), BANDY[0], YRAMP[1]
 // (y 11,6; 8,44 m) zostaje. Liczone już w nowych współrzędnych (po WARP). Na zewnątrz: dach, bale i szczyty powyżej 2,9 m
 // podniesione proporcjonalnie (okna z tyłu zostają). W środku: sufit poddasza za y 14 prostszy i wyżej (ścianka kolankowa ok. 1,3 m).
 export const ROOFL = 1.16;
+// Janek 10.12.2026: okno kuchni na parterze (od drogi) wyśrodkowane na ścianie między wnęką wejścia a szczytem: okno o KWD w prawo,
+// ściana po bokach rozciągnięta/ściśnięta (nowe współrzędne, po wydłużeniu domu). e = koniec ściany (szczyt).
+export const KWD = 0.7;
+export const kw = (x, e) => { const A = 7.62, B = 8.87, C = 10.8;
+  return x <= A || x >= e ? x : x < B ? A + (x - A) * (B + KWD - A) / (B - A) : x <= C ? x + KWD : C + KWD + (x - C) * (e - C - KWD) / (e - C); };
 const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 const roofOld = y => 8.44 - (y - 11.6) * (8.44 - 3.49) / (18.0 - 11.6);       // wierzch dachu po pogłębieniu, przed podniesieniem
 const roofD = y => y <= 11.6 ? 0 : ROOFL * (Math.min(y, 18.2) - 11.6) / (18.0 - 11.6);
@@ -998,20 +1003,36 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
         o.geometry = o.geometry.clone(); const pa = o.geometry.attributes.position; inv.copy(o.matrixWorld).invert();
         for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); const y0 = -v.z; let ch = false;
           if (v.x > EXS + 1e-4) { v.x += EXT; ch = true; } const y1 = wY(v.x, y0); if (y1 !== y0) { v.z = -y1; ch = true; }
-          const dh = liftInt(y1, v.y); if (dh) { v.y += dh; ch = true; }
+          const dh = v.x < X1 + EXT - 0.005 ? liftInt(y1, v.y) : 0; if (dh) { v.y += dh; ch = true; }   // taras (za ścianą szczytu) bez podnoszenia
           if (ch) { v.applyMatrix4(inv); pa.setXYZ(i, v.x, v.y, v.z); } }
         pa.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); o.geometry.computeVertexNormals?.();
         continue;
       }
       if (structural && bb.min.x >= EXS - 1e-4) { o.position.x += EXT; continue; }
-      const dx = o.userData.stoi ? 0 : (o.userData.door ? o.position.x > EXS : cx > EXF) ? EXT : 0, dy = wY(cx, cy) - cy;
-      o.position.x += dx; o.position.z -= dy; if (bb.min.y > F + 1.2) o.position.y += liftInt(cy + dy, bb.max.y);   // tylko rzeczy przy suficie (lampy, obrazy wysoko) idą w górę z sufitem
+      const dx = o.userData.stoi || structural || (cy < 7.5 && bb.min.y > F - 0.1 && bb.max.x < EXS) ? 0 :   // przy lukarnie (front poddasza) nic nie jedzie
+         (o.userData.door ? o.position.x > EXS : cx > EXF) ? EXT : 0, dy = wY(cx, cy) - cy;
+      o.position.x += dx; o.position.z -= dy; if (bb.min.y > F + 1.2 && cx < X1) o.position.y += liftInt(cy + dy, bb.max.y);   // tylko rzeczy przy suficie (lampy, obrazy wysoko) idą w górę z sufitem
     }
     for (const l of lights) { const y = -l.position.z; if (l.position.x > EXF) l.position.x += EXT; l.position.z = -wY(l.position.x, y); l.position.y += liftInt(-l.position.z, l.position.y); }
     for (const d of doors) {
       d.p0 = d.pivot.position.clone();
       const c = d.cells, nx = c[0] >= EXS - 1e-6 ? EXT : 0, y0 = wY(c[0], c[2]), y1 = wY(c[0], c[3]);
       d.cells = [c[0] + nx, c[1] + nx, Math.round(y0 * 4) / 4, Math.max(Math.round(y1 * 4) / 4, Math.round(y0 * 4) / 4 + 0.25)]; d.c.x += nx; d.c.y = wY(d.c.x, d.c.y);
+    }
+  }
+  // ---- okno kuchni od drogi wyśrodkowane (kw): ściana frontowa parteru i rama, szyba, parapet
+  {
+    const v = new THREE.Vector3(), bb = new THREE.Box3(), inv = new THREE.Matrix4(), E = GX1 + EXT;
+    grp.updateMatrixWorld(true);
+    for (const o of grp.children) {
+      if (!o.isMesh) continue; bb.setFromObject(o); if (bb.isEmpty()) continue;
+      const y0 = -bb.max.z, y1 = -bb.min.z, x0 = bb.min.x, x1 = bb.max.x;
+      if (y0 < 6.6 || y1 > 7.05 || bb.max.y > F + 0.05 || x1 < 7.6 || x0 > E) continue;
+      if (o.geometry.type === 'BufferGeometry') {
+        o.geometry = o.geometry.clone(); const pa = o.geometry.attributes.position; inv.copy(o.matrixWorld).invert();
+        for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); const nx = kw(v.x, E); if (nx !== v.x) { v.x = nx; v.applyMatrix4(inv); pa.setXYZ(i, v.x, v.y, v.z); } }
+        pa.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere();
+      } else if (x0 > 8.8 && x1 < 10.9 && bb.min.y > 1.4) o.position.x += KWD;
     }
   }
   // ---- nowe rzeczy już w nowych współrzędnych (X1N = ściana od tarasu)

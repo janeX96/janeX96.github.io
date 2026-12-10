@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
-import { buildMieszkanie, carveScene, SPLIT, LIFT, EXT, EXS, EYT, WARP, UNWARP, WARP_REGION, liftExt } from './mieszkanie.js';
+import { buildMieszkanie, carveScene, SPLIT, LIFT, EXT, EXS, EYT, WARP, UNWARP, WARP_REGION, liftExt, kw } from './mieszkanie.js';
 import { buildDzialka } from './dzialka.js';
 import * as POST from './postacie.js';
 import { buildTestowa, kartkaTestMode, plakatWanted } from './testowa.js';
@@ -319,7 +319,8 @@ async function main() {
         const pts = [start, ...e.pkt.map(([x, y]) => { const [nx, ny] = WARP(x, y); return new THREE.Vector2(nx, -ny); })], d = [0];   // WARP: budynek dłuższy i głębszy
         for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + pts[i].distanceTo(pts[i - 1]));
         const n = pts.length - 1, last = pts[n].clone().sub(pts[n - 1]);
-        const tr = { ...e, pts, d, len: d[n], yaw0, t1: e.t0 + d[n] / e.v };
+        const ig = e.pkt.findIndex(([x, y]) => x === 7.2 && y === 12.85);           // szczyt schodów: dalej już na poddaszu
+        const tr = { ...e, pts, d, len: d[n], yaw0, t1: e.t0 + d[n] / e.v, dGora: e.gora && ig >= 0 ? d[ig + 1] : Infinity };
         start = pts[n]; yaw0 = e.yawK ?? Math.atan2(last.x, last.y);
         return tr;
       });
@@ -373,10 +374,10 @@ async function main() {
     }
     POST.ustawPoze(k, P);
     k.hips.quaternion.premultiply(qYaw.setFromAxisAngle(Y, yaw));
-    const ref = tr.gora && t > tr.t0 ? (a.stopy ?? 0) : 0;
+    const ref = tr.gora && t > tr.t0 ? (dist >= tr.dGora ? 4.0 : (a.stopy ?? 0)) : 0;   // po schodach zawsze poddasze (też po przewinięciu za 10:00)
     let gr = ground(p.x, p.y, ref);       // zablokowana komórka (mebel, ściana): wysokość z sąsiedniej
     for (const [ox, oz] of [[.3, 0], [-.3, 0], [0, .3], [0, -.3], [.5, .5], [-.5, -.5]]) { if (gr !== null) break; gr = ground(p.x + ox, p.y + oz, ref); }
-    const fy = gr ?? a.stopy ?? 0; a.stopy = fy;
+    const fy = gr ?? (ref === 4.0 ? 3.3 : a.stopy ?? 0); a.stopy = fy;   // na poddaszu przy kanapie (komórki zajęte): podłoga poddasza
     k.hips.position.set(p.x, fy + hipsY, p.y);
     if (dymU >= 0) {         // chmurka z ust Janka (głowa już w miejscu na trasie, np. na tarasie)
       const u = dymU; a.model.root.updateMatrixWorld(true); k.head.getWorldPosition(dym.position);
@@ -686,6 +687,78 @@ async function main() {
     for (let x = RX[0] + W.cell / 2; x < RX[1]; x += W.cell) for (let y = 5.0 + W.cell / 2; y < RY1; y += W.cell) {
       const [ix, iy] = cellOf(x, y); grid[iy * W.w + ix + cols] = grid[iy * W.w + ix];
     }
+    // e) Ganek sąsiadów (Janek 10.12.2026): w miejscu dawnego balkonu wnęka wcięta w bryłę domu (nic nie wystaje przed ścianę),
+    //    podłoga na wysokości progu drzwi wejściowych (1,2 m), ciemne barierki w linii ściany, w głębi okno i drzwi do mieszkania.
+    //    Pnącza z dawnego balkonu (wisiały w powietrzu) usunięte.
+    {
+      const GX = [-1.2, 2.3], GY1 = 8.0, GF = 1.2, GT = RTOP;
+      { const iv = envMeshes.find(m => m.name === 'M_ivy'); if (iv) { const g = iv.geometry, P = g.attributes.position.array, I = g.index.array, keep = [];
+        for (let t = 0; t < I.length; t += 3) if (!tri(P, I, t, (x, h, y) => x > -0.4 && x < 5.3 && y > 4.8 && y < 6.85)) keep.push(I[t], I[t + 1], I[t + 2]);
+        g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1)); g.computeBoundingSphere(); } }
+      // otwór w ścianie frontowej: prostokąt GX × (GF..GT) wycięty z trójkątów w płaszczyźnie y 6,5
+      for (const mesh of envMeshes) {
+        if (/^M_(grass|gravel|ivy|water|roof|roofred|white|curtain|glass_dimlit)$/.test(mesh.name)) continue;
+        const g = mesh.geometry, P = g.attributes.position.array, I = g.index.array, A = g.attributes;
+        const names = Object.keys(A), keep = [], extra = {}; for (const n of names) extra[n] = [];
+        let nv = A.position.count, hit = false;
+        for (let t = 0; t < I.length; t += 3) {
+          const ids = [I[t], I[t + 1], I[t + 2]];
+          const ys = ids.map(v => -P[v * 3 + 2]), xs = ids.map(v => P[v * 3]), hs = ids.map(v => P[v * 3 + 1]);
+          const flat = ys.every(y => Math.abs(y - 6.5) < 0.07) && Math.max(...ys) - Math.min(...ys) < 0.02;
+          if (!flat || Math.max(...xs) <= GX[0] + 1e-3 || Math.min(...xs) >= GX[1] - 1e-3 || Math.min(...hs) >= GT - 1e-3 || Math.max(...hs) <= GF + 1e-3) { keep.push(...ids); continue; }
+          hit = true;
+          const V = ids.map(v => names.map(n => Array.from({ length: A[n].itemSize }, (_, k) => A[n].array[v * A[n].itemSize + k])));
+          const lerp = (a, b, u) => a.map((arr, j) => arr.map((q, k) => q + (b[j][k] - q) * u));
+          const pi = names.indexOf('position'), X = q => q[pi][0], H = q => q[pi][1];
+          const pieces = [];
+          for (const r of [q => GX[0] - X(q), q => X(q) - GX[1]]) { const q = clipPoly(V, r, lerp); if (q.length >= 3) pieces.push(q); }
+          for (const r of [q => H(q) - GT, q => GF - H(q)]) { let q = clipPoly(V, q2 => X(q2) - GX[0], lerp); q = q.length ? clipPoly(q, q2 => GX[1] - X(q2), lerp) : q; q = q.length ? clipPoly(q, r, lerp) : q; if (q.length >= 3) pieces.push(q); }
+          for (const q of pieces) { const base = nv; for (const pt of q) { names.forEach((n, j) => extra[n].push(...pt[j])); nv++; } for (let k = 1; k < q.length - 1; k++) keep.push(base, base + k, base + k + 1); }
+        }
+        if (!hit) continue;
+        const ng = new THREE.BufferGeometry();
+        for (const n of names) { const it = A[n].itemSize; ng.setAttribute(n, new THREE.Float32BufferAttribute([...A[n].array, ...extra[n]], it)); }
+        ng.setIndex(keep); ng.computeBoundingSphere(); ng.computeBoundingBox(); mesh.geometry = ng;
+      }
+      // wnętrze bryły w miejscu ganku usunięte; okno sceny (rama, firanka, szyba) przeniesione na tylną ścianę ganku
+      for (const mesh of envMeshes) {
+        if (/^M_(grass|gravel|ivy|water|roof|roofred)$/.test(mesh.name)) continue;
+        const g = mesh.geometry, P = g.attributes.position.array, I = g.index.array;
+        if (/^M_(white|curtain|glass_dimlit)$/.test(mesh.name)) {
+          const mv = new Set(); for (let t = 0; t < I.length; t += 3) if (tri(P, I, t, (x, h, y) => x > -1.1 && x < 0.7 && y > 6.2 && y < 6.6 && h > 1.6 && h < 3.0)) for (let k = 0; k < 3; k++) mv.add(I[t + k]);
+          for (const v of mv) P[v * 3 + 2] -= GY1 - 6.5 - 0.04;
+          if (mv.size) { g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); g.computeBoundingBox(); }
+          continue;
+        }
+        const keep = []; let cut = 0;
+        for (let t = 0; t < I.length; t += 3) { if (tri(P, I, t, (x, h, y) => x > GX[0] + 0.02 && x < GX[1] - 0.02 && y > 6.56 && y < GY1 + 0.1 && h > GF - 0.05 && h < GT + 0.4)) { cut++; continue; } keep.push(I[t], I[t + 1], I[t + 2]); }
+        if (cut) { g.setIndex(new THREE.BufferAttribute(new Uint32Array(keep), 1)); g.computeBoundingSphere(); }
+      }
+      const logs = envMeshes.find(m => m.name === 'M_logs')?.material, cream = envMeshes.find(m => m.name === 'M_cream')?.material ?? new THREE.MeshStandardMaterial({ color: 0xe8dcc0 });
+      const deck = envMeshes.find(m => m.name === 'M_deck')?.material ?? new THREE.MeshStandardMaterial({ color: 0x4a3426 });
+      const DARK = new THREE.MeshStandardMaterial({ color: 0x2a211c, roughness: 0.7 });
+      const bx = (x0, x1, h0, h1, y0, y1, m, ru = 1, rv = 1, solid = true) => { const g = new THREE.BoxGeometry(x1 - x0, h1 - h0, y1 - y0), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * ru, uv.getY(i) * rv);
+        const o = new THREE.Mesh(g, m); o.position.set((x0 + x1) / 2, (h0 + h1) / 2, -(y0 + y1) / 2); o.castShadow = o.receiveShadow = true; scene.add(o); if (solid) statics.push(o); return o; };
+      const lw = (x0, x1, h0, h1, y0, y1) => bx(x0, x1, h0, h1, y0, y1, logs, Math.max(x1 - x0, y1 - y0) / 2.1, (h1 - h0) / 0.76);
+      bx(GX[0], GX[1], GF - 0.06, GF, 6.5, GY1, deck, 3, 1);                                     // podłoga z desek
+      lw(GX[0] - 0.12, GX[0], GF, GT, 6.5, GY1); lw(GX[1], GX[1] + 0.12, GF, GT, 6.5, GY1);    // boki
+      bx(GX[0], GX[1], GT, GT + 0.06, 6.5, GY1, cream);                                         // sufit
+      // tylna ściana z oknem (x −0,9..0,5; 1,69..2,95) i drzwiami (x 1,0..1,9)
+      const WY = [GY1, GY1 + 0.12], WN = [-0.98, 0.58], DR = [1.0, 1.95];
+      lw(GX[0], WN[0], GF, GT, ...WY); lw(WN[1], DR[0], GF, GT, ...WY); lw(DR[1], GX[1], GF, GT, ...WY);
+      lw(WN[0], WN[1], GF, 1.69, ...WY); lw(WN[0], WN[1], 2.95, GT, ...WY); lw(DR[0], DR[1], GF + 2.05, GT, ...WY);
+      const dm = envMeshes.find(m => m.name === 'M_door_brown')?.material ?? DARK;
+      bx(DR[0], DR[1], GF, GF + 2.05, GY1 + 0.03, GY1 + 0.08, dm);
+      { const kb = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshStandardMaterial({ color: 0xc0c4c8, metalness: 0.8, roughness: 0.3 })); kb.position.set(DR[1] - 0.12, GF + 1.0, -(GY1 + 0.02)); scene.add(kb); }
+      // barierka w linii ściany: ciemne słupki i trzy deski
+      for (let x = GX[0] + 0.05; x <= GX[1] - 0.04; x += (GX[1] - GX[0] - 0.09) / 4) bx(x - 0.04, x + 0.04, GF, GF + 1.0, 6.52, 6.6, DARK);
+      for (const h of [GF + 0.3, GF + 0.62, GF + 0.94]) bx(GX[0], GX[1], h - 0.05, h + 0.05, 6.53, 6.58, DARK, 1, 1, false);
+      // lampa pod sufitem
+      { const lp = new THREE.PointLight(0xffd9a0, 1.2, 4, 2); lp.position.set((GX[0] + GX[1]) / 2, GT - 0.15, -7.3); scene.add(lp);
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff0d0, emissiveIntensity: 1.1 })); dome.rotation.x = Math.PI; dome.position.set(lp.position.x, GT - 0.005, -7.3); scene.add(dome); }
+      // siatka: podłoga ganku 1,2 m, barierka zamknięta
+      for (let x = GX[0] + W.cell / 2; x < GX[1]; x += W.cell) for (let y = 6.5 + W.cell / 2; y < GY1; y += W.cell) { const [ix, iy] = cellOf(x, y); grid[iy * W.w + ix] = y < 6.75 ? -32768 : Math.round(GF * 1000); }
+    }
   }
 
   // 2) Zaparkowany Golf: jego trójkąty wycinamy z otoczenia i robimy z nich samochód do jazdy.
@@ -855,6 +928,7 @@ async function main() {
     if (managed.has(i)) continue;
     if (x > 5.1 && x < 7.6 && y < 8.0) continue;                          // schodki we wnęce wejścia (z eksportu sceny)
     if (x > -3.9 && x < -1.4 && y < 8.0) continue;                        // i we wnęce sąsiadów (kopia naszej, 1d)
+    if (x > -1.2 && x < 2.3 && y < 8.0) continue;                         // ganek sąsiadów (1d e)
     grid[i] = -32768;
   }
   // drzwi: otwarte = podłoga w przejściu, zamknięte = zamknięta komórka (na swoim poziomie siatki)
@@ -977,6 +1051,13 @@ async function main() {
       }
     };
     for (const o of [...scene.children]) visit(o);
+  }
+  // 5d) okno kuchni sąsiadującej ze szczytem (od drogi) wyśrodkowane na ścianie (kw w mieszkanie.js): ściana frontowa i okno sceny
+  for (const o of envMeshes) {
+    if (/^M_(hedge2?|ivy|flowerbush|spruce|larch|bark|grass|gravel|ground|roof|roofred)/.test(o.name)) continue;
+    const pa = o.geometry.attributes.position; let ch = 0;
+    for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), y = -pa.getZ(i), h = pa.getY(i); if (y < 6.2 || y > 6.95 || h > 3.45 || h < -0.2) continue; const nx = kw(x, 12.95); if (nx !== x) { pa.setX(i, nx); ch++; } }
+    if (ch) { pa.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); }
   }
   mieszkanie.doors.init((lvl, x, y, h) => { (lvl ? grid2 : grid)[cellIdx(x, y)] = h === null ? (lvl ? -32767 : -32768) : Math.round(h * 1000); });
   const EYE = 1.65, R = 0.18;
