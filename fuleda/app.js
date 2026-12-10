@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createFps } from './fps.js';
 import { createCar } from './car.js';
 import * as OK from './okolica.js';
-import { buildMieszkanie, carveScene, SPLIT, LIFT, EXT, EXS, EYT, WARP, UNWARP, WARP_REGION } from './mieszkanie.js';
+import { buildMieszkanie, carveScene, SPLIT, LIFT, EXT, EXS, EYT, WARP, UNWARP, WARP_REGION, liftExt } from './mieszkanie.js';
 import { buildDzialka } from './dzialka.js';
 import * as POST from './postacie.js';
 import { buildTestowa, kartkaTestMode, plakatWanted } from './testowa.js';
@@ -929,9 +929,14 @@ async function main() {
   {
     const v = new THREE.Vector3(), bb = new THREE.Box3(), inv = new THREE.Matrix4(), c = new THREE.Vector3(), m4 = new THREE.Matrix4();
     const inBand = b => inRegion(b.min.x, b.max.x, -b.max.z, -b.min.z);
+    // tylna połać dachu mniej stroma (liftExt): dach, bale, szczyty domu; bez tarasu (balustrady za ścianą szczytu) i roślin
+    const roofLift = o => envMeshes.includes(o) && !/^M_(hedge2?|ivy|flowerbush|spruce|larch|bark|grass|ground)/.test(o.name);
     const warpGeo = o => {      // wierzchołki w świecie
       o.updateMatrixWorld(true); o.geometry = o.geometry.clone(); const pa = o.geometry.attributes.position; inv.copy(o.matrixWorld).invert(); let ch = 0;
-      for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); const [nx, ny] = WARP(v.x, -v.z); if (nx !== v.x || ny !== -v.z) { v.x = nx; v.z = -ny; v.applyMatrix4(inv); pa.setXYZ(i, v.x, v.y, v.z); ch++; } }
+      const lift = roofLift(o), isRoof = /roof/i.test(o.name), tw = /door_brown|wood/.test(o.name);
+      for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); const [nx, ny] = WARP(v.x, -v.z);
+        const dh = lift && (isRoof || nx < 13.0 || (nx < 13.07 && !tw)) ? liftExt(nx, ny, v.y) : 0;
+        if (nx !== v.x || ny !== -v.z || dh) { v.x = nx; v.z = -ny; v.y += dh; v.applyMatrix4(inv); pa.setXYZ(i, v.x, v.y, v.z); ch++; } }
       if (ch) { pa.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); }
     };
     // krzewy i drzewa sceny: każda bryła (spójny kawałek siatki) przesunięta cała, bez rozciągania

@@ -62,6 +62,18 @@ function uY(x, y) {
 export const WARP = (x, y) => [wX(x, y), wY(x, y)];                  // dawny punkt świata (x, y Blendera) → nowy
 export const UNWARP = (x, y) => { const yy = uY(x, y); return [uX(x, yy), yy]; };
 export const WARP_REGION = [-7.5, Math.max(YBX[1], RAMPX[1]), BANDY[0], YRAMP[1]];
+// Janek 10.12.2026: sypialnia pod skosem była za niska. Tylna połać dachu mniej stroma: okap z tyłu wyżej o ROOFL, kalenica
+// (y 11,6; 8,44 m) zostaje. Liczone już w nowych współrzędnych (po WARP). Na zewnątrz: dach, bale i szczyty powyżej 2,9 m
+// podniesione proporcjonalnie (okna z tyłu zostają). W środku: sufit poddasza za y 14 prostszy i wyżej (ścianka kolankowa ok. 1,3 m).
+export const ROOFL = 1.16;
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
+const roofOld = y => 8.44 - (y - 11.6) * (8.44 - 3.49) / (18.0 - 11.6);       // wierzch dachu po pogłębieniu, przed podniesieniem
+const roofD = y => y <= 11.6 ? 0 : ROOFL * (Math.min(y, 18.2) - 11.6) / (18.0 - 11.6);
+export const liftExt = (x, y, h) => (x < -7.5 || x > 13.8 || y <= 11.6 || y > 18.25 || h <= 2.9) ? 0 : roofD(y) * clamp01((h - 2.9) / (roofOld(Math.min(y, 18.1)) - 0.25 - 2.9));
+const KNEE = 17.2;                                                                // ścianka kolankowa (dawne Y1 po pogłębieniu)
+const ceilNew = y => 5.85 - (Math.min(y, KNEE) - 14.0) * (5.85 - (roofOld(KNEE) + roofD(KNEE) - 0.45)) / (KNEE - 14.0);
+const ceilOld = y => Math.min(5.85, 3.88 + (16.2 - uY(5, Math.min(y, KNEE))) * 0.89);
+export const liftInt = (y, h) => (y <= 14.0 || h <= 3.3) ? 0 : (ceilNew(y) - ceilOld(y)) * clamp01((h - 3.3) / (ceilOld(y) - 3.3));
 
 const inStair = (x, y) => x > SX[0] - 0.05 && x < SX[1] + 0.05 && y > 9.25 && y < ST[1] + 0.05;
 const roofLine = y => Math.min(5.85, 3.68 + (y - 6.5) * 0.89, 3.88 + (16.2 - y) * 0.89);   // kilka cm pod połacią dachu
@@ -364,9 +376,10 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
   // cofnięta o 1 m (y 14,3); obie ściany z drzwiami mają dwa lica, a skrzydła przesuwne chowają się między nimi (otwierane w lewo)
   for (const [yy, x0, x1, hole] of [[BATH, SX[0], BX, [6.55, 7.45]], [BB, BX, X1, BD]]) {
     for (const d of [0, PT]) wall('y', yy + d, x0, x1, F, [[hole[0], hole[1], F - 0.1, F + 2.05]]);
-    box(hole[0], hole[1], F + 2.05, F + 2.07, yy, yy + PT, DOORWOOD, false);                           // nadproże
-    box(hole[1] - 0.025, hole[1], F, F + 2.05, yy, yy + PT, DOORWOOD, false);                         // ościeżnica od strony zamknięcia
-    for (const d of [0, PT - 0.022]) box(hole[0] - 0.005, hole[0] + 0.02, F, F + 2.05, yy + d, yy + d + 0.022, DOORWOOD, false);   // listwy przy szczelinie kieszeni
+    const fr = [box(hole[0], hole[1], F + 2.05, F + 2.07, yy, yy + PT, DOORWOOD, false),                 // nadproże
+      box(hole[1] - 0.025, hole[1], F, F + 2.05, yy, yy + PT, DOORWOOD, false)];                       // ościeżnica od strony zamknięcia
+    for (const d of [0, PT - 0.022]) fr.push(box(hole[0] - 0.005, hole[0] + 0.02, F, F + 2.05, yy + d, yy + d + 0.022, DOORWOOD, false));   // listwy przy szczelinie kieszeni
+    for (const o of fr) o.userData.stoi = true;                                                         // ościeżnice zostają przy otworze (nie jadą z meblami przy szczycie)
   }
   wall('x', BX, BATH, Y1, F);
   // szafa w wnęce: pionowa, z jasnego drewna, dwudrzwiowa
@@ -581,7 +594,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     // run: siedzisko od a do b wzdłuż osi, oparcie po stronie side; segmenty poduszek co ok. 0,6 m
     const run = (axis, a, b, s0, s1, back) => {
       const B = (u0, u1, v0, v1, h0, h1, m, solid = true) => axis === 'y' ? box(v0, v1, h0, h1, u0, u1, m, solid) : box(u0, u1, h0, h1, v0, v1, m, solid);
-      B(a, b, s0, s1, F, F + 0.17, PINE);                                                                 // sosnowa skrzynia
+      const sk = B(a, b, s0, s1, F, F + 0.17, PINE); sk.userData.mebel = true;                               // sosnowa skrzynia (przesuwana cała, nie rozciągana)
       const n = Math.max(1, Math.round((b - a) / 0.62)), d = (b - a) / n, [b0, b1] = back;
       const sv0 = b0 < s0 + 0.1 ? b1 : s0, sv1 = b0 < s0 + 0.1 ? s1 : b0;
       for (let i = 0; i < n; i++) {
@@ -683,7 +696,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     box(BX - 0.04, BX - 0.012, F + 1.62, F + 1.66, 13.55, 14.25, M(0x2a9a98, { roughness: 0.4 }), false);   // turkusowy wieszak
   }
   // sypialnia: dwa łóżka, stolik na kółkach, szafa z półkami pod skosem; drzwi przesuwne
-  for (const [x0, x1, y0, y1] of [[BX + 0.05, BX + 0.95, BB + PT + 0.05, 16.15], [9.0, 10.8, 15.2, 16.25]]) { box(x0, x1, F, F + 0.3, y0, y1, LIGHTWOOD); box(x0 + 0.03, x1 - 0.03, F + 0.3, F + 0.48, y0 + 0.03, y1 - 0.03, M(0xf2f0ea)); }
+  for (const [x0, x1, y0, y1] of [[BX + 0.05, BX + 0.95, BB + PT + 0.05, 16.15], [9.0, 10.8, 15.4, 16.45]]) { box(x0, x1, F, F + 0.3, y0, y1, LIGHTWOOD); box(x0 + 0.03, x1 - 0.03, F + 0.3, F + 0.48, y0 + 0.03, y1 - 0.03, M(0xf2f0ea)); }
   // pościel jak na zdjęciach: kremowa w czerwone zawijasy, z pasami czerwieni, brązu i pomarańczu; drugie łóżko z żółtą narzutą
   { const duvet = tex(256, 256, (c, w, h) => { c.fillStyle = '#f0d8c8'; c.fillRect(0, 0, w, h);
       c.lineWidth = 3; for (let i = 0; i < 14; i++) { c.strokeStyle = i % 3 ? '#c8303a' : '#a86a3a'; c.beginPath(); const x = Math.random() * w * 0.6, y = Math.random() * h; c.arc(x, y, 8 + Math.random() * 18, Math.random() * 3, 3 + Math.random() * 3); c.stroke(); }
@@ -691,7 +704,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     const DUV = new THREE.MeshStandardMaterial({ map: duvet, roughness: 1 }), PIL = new THREE.MeshStandardMaterial({ map: duvet, roughness: 1 });
     const dv = box(BX + 0.1, BX + 0.92, F + 0.48, F + 0.62, 14.9, 16.12, DUV, false); dv.rotation.z = 0.04;
     for (const [y, r] of [[14.67, 0.2], [14.85, -0.25]]) { const pl = box(BX + 0.15, BX + 0.75, F + 0.48, F + 0.64, y - 0.17, y + 0.17, PIL, false); pl.rotation.y = r; }
-    box(9.05, 10.75, F + 0.48, F + 0.53, 15.25, 16.2, M(0xd8b030, { roughness: 1 }), false);                   // żółta narzuta
+    box(9.05, 10.75, F + 0.48, F + 0.53, 15.45, 16.4, M(0xd8b030, { roughness: 1 }), false);                   // żółta narzuta
     const stripes = tex(64, 64, (c, w, h) => { for (let x = 0; x < w; x += 8) { c.fillStyle = ['#c02a20', '#e8a030', '#5a2010', '#d84a20'][x / 8 % 4]; c.fillRect(x, 0, 8, h); } });
     box(BX + 1.05, BX + 1.45, F, F + 0.42, 14.55, 14.95, new THREE.MeshStandardMaterial({ map: stripes, roughness: 1 }));    // pufa w pasy
     // okno dachowe nad łóżkiem (w skosie od tyłu), w jasnej drewnianej obudowie
@@ -701,7 +714,7 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
       grp.add(new THREE.Mesh(g, GLASS));
       for (const x of [x0 - 0.04, x1 + 0.04]) beam(P(x, ceilAt(x, y0) - 0.06, y0), P(x, ceilAt(x, y1) - 0.06, y1), 0.08, 0.12, LIGHTWOOD);
       for (const y of [y0, y1]) beam(P(x0 - 0.08, ceilAt(x0, y) - 0.06, y), P(x1 + 0.08, ceilAt(x1, y) - 0.06, y), 0.08, 0.12, LIGHTWOOD); };
-    sky(9.3, 9.95, 14.5, 15.4);
+    { const n0 = grp.children.length; sky(9.3, 9.95, 14.5, 15.4); for (const o of grp.children.slice(n0)) o.userData.stretch = true; }   // obudowa okna idzie za skosem
   }
   for (let y = 14.45; y < 16.0; y += 0.55) box(10.8, 11.5, F, Math.min(F + 1.9, ceilAt(11, y + 0.5) - 0.05), y, Math.min(16.25, y + 0.5), CAB);
 
@@ -980,20 +993,21 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
     for (const o of [...grp.children]) {
       bb.setFromObject(o); if (bb.isEmpty()) continue;
       const yMin = -bb.max.z, yMax = -bb.min.z, cx = (bb.min.x + bb.max.x) / 2, cy = (yMin + yMax) / 2;
-      const structural = o.isMesh && !o.isInstancedMesh && (o.userData.stretch || o.geometry.type === 'BufferGeometry' || Math.max(bb.max.x - bb.min.x, yMax - yMin) >= 1.9);
+      const structural = o.isMesh && !o.isInstancedMesh && !o.userData.mebel && (o.userData.stretch || o.geometry.type === 'BufferGeometry' || Math.max(bb.max.x - bb.min.x, yMax - yMin) >= 1.9);
       if (structural && ((bb.min.x < EXS - 1e-4 && bb.max.x > EXS + 1e-4) || yMax > EYS + 1e-4)) {
         o.geometry = o.geometry.clone(); const pa = o.geometry.attributes.position; inv.copy(o.matrixWorld).invert();
         for (let i = 0; i < pa.count; i++) { v.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld); const y0 = -v.z; let ch = false;
           if (v.x > EXS + 1e-4) { v.x += EXT; ch = true; } const y1 = wY(v.x, y0); if (y1 !== y0) { v.z = -y1; ch = true; }
+          const dh = liftInt(y1, v.y); if (dh) { v.y += dh; ch = true; }
           if (ch) { v.applyMatrix4(inv); pa.setXYZ(i, v.x, v.y, v.z); } }
         pa.needsUpdate = true; o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere(); o.geometry.computeVertexNormals?.();
         continue;
       }
       if (structural && bb.min.x >= EXS - 1e-4) { o.position.x += EXT; continue; }
-      const dx = (o.userData.door ? o.position.x > EXS : cx > EXF) ? EXT : 0, dy = wY(cx, cy) - cy;
-      o.position.x += dx; o.position.z -= dy;
+      const dx = o.userData.stoi ? 0 : (o.userData.door ? o.position.x > EXS : cx > EXF) ? EXT : 0, dy = wY(cx, cy) - cy;
+      o.position.x += dx; o.position.z -= dy; if (bb.min.y > F + 1.2) o.position.y += liftInt(cy + dy, bb.max.y);   // tylko rzeczy przy suficie (lampy, obrazy wysoko) idą w górę z sufitem
     }
-    for (const l of lights) { const y = -l.position.z; if (l.position.x > EXF) l.position.x += EXT; l.position.z = -wY(l.position.x, y); }
+    for (const l of lights) { const y = -l.position.z; if (l.position.x > EXF) l.position.x += EXT; l.position.z = -wY(l.position.x, y); l.position.y += liftInt(-l.position.z, l.position.y); }
     for (const d of doors) {
       d.p0 = d.pivot.position.clone();
       const c = d.cells, nx = c[0] >= EXS - 1e-6 ? EXT : 0, y0 = wY(c[0], c[2]), y1 = wY(c[0], c[3]);
@@ -1018,5 +1032,5 @@ export function buildMieszkanie({ scene, setCells, blockCells }) {
       blockCells0(10.89, 11.39, ny - 0.25, ny + 0.25, 1); }
     void X1N;
   }
-  return { statics, lights, doors: doorApi, ceilAt: (x, y, feet) => { const yy = uY(x, y); return ceilFor(x > EXS + EXT ? x - EXT : x > EXS ? EXS - 0.01 : x, yy, feet); }, group: grp };
+  return { statics, lights, doors: doorApi, ceilAt: (x, y, feet) => { const yy = uY(x, y), c = ceilFor(x > EXS + EXT ? x - EXT : x > EXS ? EXS - 0.01 : x, yy, feet); return c < 50 && c > CG + LIFT + 0.01 && y > 14.0 ? c + ceilNew(y) - ceilOld(y) : c; }, group: grp };
 }
